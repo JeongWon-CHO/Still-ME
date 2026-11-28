@@ -1,7 +1,6 @@
 import * as Crypto from 'expo-crypto';
-import * as SecureStore from 'expo-secure-store';
-import { openDatabaseAsync } from 'expo-sqlite';
 import { Cycle, fromKey } from './dates';
+import { openEncryptedDatabase } from './encryptedDatabase';
 import {
   emptyPhotos,
   MAX_ENTRY_PHOTOS,
@@ -26,26 +25,8 @@ export async function loadCompletedReviews() {
 }
 
 async function openDiary() {
-  const db = await openDatabaseAsync('still-me.db');
+  const db = await openEncryptedDatabase('still-me.db', 'diary-db-key');
   try {
-    const cipher = await db.getFirstAsync<{ cipher_version: string }>(
-      'PRAGMA cipher_version',
-    );
-    if (!cipher?.cipher_version)
-      throw new Error('SQLCipher development build required');
-
-    let key = await SecureStore.getItemAsync('diary-db-key');
-    if (!key) {
-      const bytes = await Crypto.getRandomBytesAsync(32);
-      key = Array.from(bytes, (byte) =>
-        byte.toString(16).padStart(2, '0'),
-      ).join('');
-      await SecureStore.setItemAsync('diary-db-key', key, {
-        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
-      });
-    }
-    if (!/^[a-f0-9]{64}$/.test(key)) throw new Error('Invalid database key');
-    await db.execAsync(`PRAGMA key = "x'${key}'"; PRAGMA journal_mode = WAL;`);
     const { user_version } = (await db.getFirstAsync<{ user_version: number }>(
       'PRAGMA user_version',
     ))!;

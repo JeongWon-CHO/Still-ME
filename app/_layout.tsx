@@ -1,32 +1,13 @@
-import { BlurTargetView, BlurView } from 'expo-blur';
 import { useFonts } from 'expo-font';
-import { BookOpen, CalendarDays, History, Settings } from 'lucide-react-native';
-import {
-  addNotificationResponseReceivedListener,
-  clearLastNotificationResponse,
-  getLastNotificationResponse,
-} from 'expo-notifications';
-import { Tabs, useRouter } from 'expo-router';
-import { NativeTabs } from 'expo-router/native-tabs';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { createRef, useEffect, useMemo, type ComponentRef } from 'react';
-import { AppState, Platform, StyleSheet, View } from 'react-native';
-import { refreshReminderTimeZone } from '../src/reminders';
-import { color, fonts } from '../src/ui';
-
-const tabs = [
-  { name: 'index', title: '오늘', icon: CalendarDays, symbol: 'calendar' },
-  { name: 'journal', title: '일기', icon: BookOpen, symbol: 'book' },
-  {
-    name: 'review',
-    title: '회고',
-    icon: History,
-    symbol: 'clock.arrow.circlepath',
-  },
-  { name: 'settings', title: '설정', icon: Settings, symbol: 'gearshape' },
-] as const;
+import { ActivityIndicator } from 'react-native';
+import { AppHeader } from '../src/AppHeader';
+import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
+import { Button, color, Page, styles, Text } from '../src/ui';
 
 const fontAssets = {
+  Makgeolli: require('../assets/Makgeolli.otf'),
   'Pretendard-Light': require('pretendard/dist/public/static/alternative/Pretendard-Light.ttf'),
   'Pretendard-Regular': require('pretendard/dist/public/static/alternative/Pretendard-Regular.ttf'),
   'Pretendard-Medium': require('pretendard/dist/public/static/alternative/Pretendard-Medium.ttf'),
@@ -34,135 +15,68 @@ const fontAssets = {
   'Pretendard-Bold': require('pretendard/dist/public/static/alternative/Pretendard-Bold.ttf'),
 };
 
+function Navigation() {
+  const {
+    ready,
+    storageError,
+    waitingForSession,
+    retryStartup,
+    session,
+    guest,
+  } = useAuth();
+  if (storageError) {
+    return (
+      <Page modal>
+        <AppHeader />
+        <Text style={styles.body}>기기 저장소를 열지 못했어요.</Text>
+        <Button label="다시 시도" onPress={retryStartup} />
+      </Page>
+    );
+  }
+  if (waitingForSession) {
+    return (
+      <Page modal>
+        <AppHeader />
+        <Text style={styles.body}>
+          로그인 상태를 확인하려면 인터넷 연결이 필요해요.
+        </Text>
+        <Button label="다시 시도" onPress={retryStartup} />
+      </Page>
+    );
+  }
+  if (!ready) {
+    return (
+      <Page modal>
+        <ActivityIndicator
+          color={color.ink}
+          accessibilityLabel="로그인 상태 확인 중"
+        />
+      </Page>
+    );
+  }
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={guest && !session}>
+        <Stack.Screen name="(guest)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!session}>
+        <Stack.Screen name="login" options={{ statusBarStyle: 'light' }} />
+        <Stack.Screen name="auth/callback" />
+      </Stack.Protected>
+      <Stack.Protected guard={Boolean(session)}>
+        <Stack.Screen name="account" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
 export default function Layout() {
   const [fontsLoaded, fontError] = useFonts(fontAssets);
   if (!fontsLoaded && !fontError) return null;
-  return <DiaryTabs fontsLoaded={fontsLoaded} />;
-}
-
-function DiaryTabs({ fontsLoaded }: { fontsLoaded: boolean }) {
-  const router = useRouter();
-  const blurTargets = useMemo(
-    () =>
-      new Map<string, ReturnType<typeof createRef<ComponentRef<typeof View>>>>(
-        tabs.map(({ name }) => [name, createRef<ComponentRef<typeof View>>()]),
-      ),
-    [],
-  );
-  const androidBlur =
-    Platform.OS === 'android' && Number(Platform.Version) >= 31;
-  useEffect(() => {
-    const refresh = () => void refreshReminderTimeZone().catch(() => {});
-    refresh();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
-    });
-    function navigate(screen: unknown) {
-      if (screen !== '/' && screen !== '/review') return;
-      clearLastNotificationResponse();
-      router.navigate(screen);
-    }
-    const notifications = addNotificationResponseReceivedListener((response) =>
-      navigate(response.notification.request.content.data?.screen),
-    );
-    const initial = getLastNotificationResponse();
-    const frame = requestAnimationFrame(() =>
-      navigate(initial?.notification.request.content.data?.screen),
-    );
-    return () => {
-      subscription.remove();
-      notifications.remove();
-      cancelAnimationFrame(frame);
-    };
-  }, [router]);
-
-  if (Platform.OS === 'ios') {
-    return (
-      <>
-        <StatusBar style="dark" />
-        <NativeTabs tintColor={color.ink}>
-          {tabs.map(({ name, title, symbol }) => (
-            <NativeTabs.Trigger key={name} name={name}>
-              <NativeTabs.Trigger.Icon sf={symbol} />
-              <NativeTabs.Trigger.Label>{title}</NativeTabs.Trigger.Label>
-            </NativeTabs.Trigger>
-          ))}
-        </NativeTabs>
-      </>
-    );
-  }
-
   return (
-    <>
+    <AuthProvider>
       <StatusBar style="dark" />
-      <Tabs
-        screenLayout={({ children, route }) =>
-          androidBlur ? (
-            <BlurTargetView
-              ref={blurTargets.get(route.name)}
-              style={layoutStyles.scene}
-            >
-              {children}
-            </BlurTargetView>
-          ) : (
-            <>{children}</>
-          )
-        }
-        screenOptions={({ route }) => ({
-          headerShown: false,
-          tabBarActiveTintColor: color.ink,
-          tabBarInactiveTintColor: color.muted,
-          tabBarStyle: layoutStyles.tabBar,
-          tabBarLabelPosition: 'below-icon',
-          tabBarIconStyle: { marginBottom: 4 },
-          tabBarLabelStyle: {
-            fontSize: 12,
-            fontFamily: fontsLoaded ? fonts['500'] : undefined,
-            fontWeight: 'normal',
-          },
-          tabBarBackground: () =>
-            androidBlur ? (
-              <BlurView
-                key={route.key}
-                intensity={45}
-                tint="light"
-                blurTarget={blurTargets.get(route.name)}
-                blurMethod="dimezisBlurViewSdk31Plus"
-                style={[StyleSheet.absoluteFill, layoutStyles.glass]}
-              />
-            ) : (
-              <View style={[StyleSheet.absoluteFill, layoutStyles.glass]} />
-            ),
-          tabBarHideOnKeyboard: true,
-        })}
-      >
-        {tabs.map((tab) => (
-          <Tabs.Screen
-            key={tab.name}
-            name={tab.name}
-            options={{
-              title: tab.title,
-              tabBarIcon: ({ color, size }) => (
-                <tab.icon
-                  color={typeof color === 'string' ? color : undefined}
-                  size={size}
-                />
-              ),
-            }}
-          />
-        ))}
-      </Tabs>
-    </>
+      <Navigation />
+    </AuthProvider>
   );
 }
-
-const layoutStyles = StyleSheet.create({
-  scene: { flex: 1 },
-  tabBar: {
-    position: 'absolute',
-    backgroundColor: 'transparent',
-    borderTopColor: 'rgba(120, 113, 108, 0.2)',
-    elevation: 0,
-  },
-  glass: { backgroundColor: 'rgba(255, 255, 255, 0.74)' },
-});
