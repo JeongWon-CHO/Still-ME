@@ -4,10 +4,8 @@ import { dateLabel } from '../../src/dates';
 import { Dialog } from '../../src/Dialog';
 import type { EntryPhoto } from '../../src/journal/entryPhotos';
 import { JournalEntryModal } from '../../src/journal/JournalEntryModal';
-import {
-  JournalPhotoGrid,
-  JournalPhotoViewer,
-} from '../../src/journal/JournalPhotos';
+import { JournalPhotoPeek } from '../../src/journal/JournalPhotoPeek';
+import { JournalPhotoViewer } from '../../src/journal/JournalPhotoViewer';
 import { RecordCardHeader } from '../../src/RecordCardHeader';
 import type { Entry } from '../../src/store';
 import { JournalComposer } from '../../src/today/JournalComposer';
@@ -19,7 +17,10 @@ import { Button, Page, styles, Text } from '../../src/ui';
 export default function Today() {
   const today = useToday();
   const [selectedEntry, setSelectedEntry] = useState<Entry>();
-  const [viewingPhoto, setViewingPhoto] = useState<EntryPhoto>();
+  const [viewing, setViewing] = useState<{
+    photos: EntryPhoto[];
+    index: number;
+  }>();
   const [deleteDate, setDeleteDate] = useState<string>();
   const [deleteError, setDeleteError] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -69,9 +70,11 @@ export default function Today() {
             />
             {savedEntry ? (
               <>
-                <JournalPhotoGrid
+                <JournalPhotoPeek
                   photos={savedEntry.photos}
-                  onOpen={setViewingPhoto}
+                  onOpen={(index) =>
+                    setViewing({ photos: savedEntry.photos, index })
+                  }
                 />
                 <Text style={styles.body}>{savedEntry.body}</Text>
               </>
@@ -180,15 +183,16 @@ export default function Today() {
           onClose={() => setSelectedEntry(undefined)}
         />
       )}
-      {viewingPhoto && (
+      {viewing && (
         <Modal
           presentationStyle="fullScreen"
           animationType="slide"
-          onRequestClose={() => setViewingPhoto(undefined)}
+          onRequestClose={() => setViewing(undefined)}
         >
           <JournalPhotoViewer
-            photo={viewingPhoto}
-            onClose={() => setViewingPhoto(undefined)}
+            photos={viewing.photos}
+            initialIndex={viewing.index}
+            onClose={() => setViewing(undefined)}
           />
         </Modal>
       )}
