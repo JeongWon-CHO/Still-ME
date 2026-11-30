@@ -141,15 +141,19 @@ export default function Settings() {
           <Text style={styles.muted}>알림 설정을 불러오지 못했어요.</Text>
         )}
       </View>
-      <Text style={styles.heading} accessibilityRole="header">
-        기록 보관
-      </Text>
-      <View style={styles.card}>
-        <Text style={styles.body}>이 기기에 보관 중</Text>
-        <Text style={styles.muted}>
-          앱을 삭제하면 이 기기에 저장한 일기와 회고를 잃을 수 있어요.
-        </Text>
-      </View>
+      {!session && (
+        <>
+          <Text style={styles.heading} accessibilityRole="header">
+            기록 보관
+          </Text>
+          <View style={styles.card}>
+            <Text style={styles.body}>이 기기에 보관 중</Text>
+            <Text style={styles.muted}>
+              앱을 삭제하면 이 기기에 저장한 일기와 회고를 잃을 수 있어요.
+            </Text>
+          </View>
+        </>
+      )}
     </Page>
   );
 }
