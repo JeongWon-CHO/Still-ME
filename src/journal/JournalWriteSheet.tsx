@@ -25,11 +25,18 @@ import { emptyPhotos, type EntryPhoto } from './entryPhotos';
 type Props = {
   date: string;
   busy: boolean;
+  photosEnabled: boolean;
   onClose: () => void;
   onSave: (body: string, photos: EntryPhoto[]) => Promise<boolean>;
 };
 
-export function JournalWriteSheet({ date, busy, onClose, onSave }: Props) {
+export function JournalWriteSheet({
+  date,
+  busy,
+  photosEnabled,
+  onClose,
+  onSave,
+}: Props) {
   const [expanded, setExpanded] = useState(false);
   const [body, setBody] = useState('');
   const [photos, setPhotos] = useState(emptyPhotos);
@@ -156,6 +163,7 @@ export function JournalWriteSheet({ date, busy, onClose, onSave }: Props) {
                   <EntryEditor
                     body={body}
                     photos={photos}
+                    photosEnabled={photosEnabled}
                     busy={busy}
                     placeholder="그날의 하루를 기록해 보세요"
                     onChange={setBody}

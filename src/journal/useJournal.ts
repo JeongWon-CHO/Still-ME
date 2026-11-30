@@ -2,19 +2,17 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { dayKey, fromKey } from '../dates';
-import {
-  deleteEntry,
-  loadEntryPhotos,
-  loadEntriesInRange,
-  saveEntry,
-  type Entry,
-} from '../store';
+import type { Entry } from '../store';
 import { useTodayDate } from '../useTodayDate';
 import { emptyPhotos, type EntryPhoto } from './entryPhotos';
+
+import { useJournalEntry } from './useJournalEntry';
 
 const emptyEntries: Entry[] = [];
 
 export function useJournal(openDate?: string) {
+  const { loadEntriesInRange, loadEntryPhotos, saveEntry, deleteEntry } =
+    useJournalEntry();
   const today = useTodayDate();
   const [browsedMonth, setBrowsedMonth] = useState<Date>();
   const [entries, setEntries] = useState(emptyEntries);
@@ -72,7 +70,7 @@ export function useJournal(openDate?: string) {
       return () => {
         active = false;
       };
-    }, [start, end]),
+    }, [start, end, loadEntriesInRange]),
   );
 
   async function edit(entry: Entry) {

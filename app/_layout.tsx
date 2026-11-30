@@ -56,7 +56,7 @@ function Navigation() {
   }
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={guest && !session}>
+      <Stack.Protected guard={guest || Boolean(session)}>
         <Stack.Screen name="(guest)" />
       </Stack.Protected>
       <Stack.Protected guard={!session}>

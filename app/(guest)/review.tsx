@@ -1,3 +1,4 @@
+import { useJournalEntry } from '../../src/journal/useJournalEntry';
 import { useFocusEffect } from 'expo-router';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { type ComponentRef, useCallback, useRef, useState } from 'react';
@@ -20,12 +21,7 @@ import { Dialog } from '../../src/Dialog';
 import { RecordCardHeader } from '../../src/RecordCardHeader';
 import { reviewTitle, reviewTitles } from '../../src/review/labels';
 import { ReviewHome } from '../../src/review/ReviewHome';
-import {
-  Entry,
-  getDatabase,
-  loadEntriesInRange,
-  Review,
-} from '../../src/store';
+import { Entry, getDatabase, Review } from '../../src/store';
 import { Button, color, Page, styles, Text, TextInput } from '../../src/ui';
 
 const monthly = [
@@ -106,6 +102,7 @@ function ReviewDetail({
   today: Date;
   onClose: () => void;
 }) {
+  const { loadEntriesInRange } = useJournalEntry();
   const [week, setWeek] = useState(0);
   const [answers, setAnswers] = useState<string[]>([]);
   const [editAnswers, setEditAnswers] = useState<string[] | null>(null);
@@ -189,7 +186,7 @@ function ReviewDetail({
       return () => {
         active = false;
       };
-    }, [archivedPeriod, cycle, start, end]),
+    }, [archivedPeriod, cycle, start, end, loadEntriesInRange]),
   );
 
   async function write(operation: () => Promise<void>) {

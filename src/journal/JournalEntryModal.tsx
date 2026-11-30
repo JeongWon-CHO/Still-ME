@@ -8,11 +8,14 @@ import {
   View,
 } from 'react-native';
 import { dateLabel } from '../dates';
-import { loadEntryPhotos, saveEntry, type Entry } from '../store';
+import type { Entry } from '../store';
+import { useAuth } from '../auth/AuthProvider';
 import { Button, Page, styles, Text } from '../ui';
 import { EntryEditor } from './EntryEditor';
 import type { EntryPhoto } from './entryPhotos';
 import { JournalPhotoGrid, JournalPhotoViewer } from './JournalPhotos';
+
+import { useJournalEntry } from './useJournalEntry';
 
 type Props = {
   entry: Entry;
@@ -21,6 +24,8 @@ type Props = {
 };
 
 export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
+  const { session } = useAuth();
+  const { loadEntryPhotos, saveEntry } = useJournalEntry();
   const [photos, setPhotos] = useState<EntryPhoto[]>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -42,7 +47,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
     return () => {
       active = false;
     };
-  }, [entry.date, retry]);
+  }, [entry.date, retry, loadEntryPhotos]);
 
   function close() {
     if (writing.current) return;
@@ -110,6 +115,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
               <EntryEditor
                 body={draft.body}
                 photos={draft.photos}
+                photosEnabled={!session}
                 busy={saving}
                 onChange={(body) =>
                   setDraft((current) => current && { ...current, body })

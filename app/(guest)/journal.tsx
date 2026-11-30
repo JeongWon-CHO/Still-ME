@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useAuth } from '../../src/auth/AuthProvider';
 import { AppHeader } from '../../src/AppHeader';
 import { dateLabel, dayKey, fromKey } from '../../src/dates';
 import { Dialog } from '../../src/Dialog';
@@ -13,6 +14,7 @@ import { RecordCardHeader } from '../../src/RecordCardHeader';
 import { Button, styles, Text, useTabContentBottomPadding } from '../../src/ui';
 
 export default function Journal() {
+  const { session } = useAuth();
   const paddingBottom = useTabContentBottomPadding();
   const contentStyle = useMemo(
     () => [styles.content, styles.tabContent, { paddingBottom }],
@@ -135,6 +137,7 @@ export default function Journal() {
               <EntryEditor
                 body={draft}
                 photos={draftPhotos}
+                photosEnabled={!session}
                 busy={busy}
                 onChange={setDraft}
                 onChangePhotos={setDraftPhotos}
@@ -157,6 +160,7 @@ export default function Journal() {
       {newEntryDate && (
         <JournalWriteSheet
           date={newEntryDate}
+          photosEnabled={!session}
           busy={busy}
           onClose={() => setNewEntryDate(undefined)}
           onSave={(body, photos) => create(newEntryDate, body, photos)}

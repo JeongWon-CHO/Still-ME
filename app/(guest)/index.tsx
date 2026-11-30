@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
+import { useAuth } from '../../src/auth/AuthProvider';
 import { Dialog } from '../../src/Dialog';
 import type { EntryPhoto } from '../../src/journal/entryPhotos';
 import { JournalEntryModal } from '../../src/journal/JournalEntryModal';
@@ -16,6 +17,7 @@ import { useToday } from '../../src/today/useToday';
 import { Button, Page, styles, Text } from '../../src/ui';
 
 export default function Today() {
+  const { session } = useAuth();
   const today = useToday();
   const [selectedEntry, setSelectedEntry] = useState<Entry>();
   const [viewingPhoto, setViewingPhoto] = useState<EntryPhoto>();
@@ -77,10 +79,11 @@ export default function Today() {
               <JournalComposer
                 key={today.date}
                 body={today.body}
-                photos={today.draftPhotos}
                 saving={today.busy}
                 message={today.message}
                 onChangeBody={today.changeBody}
+                photos={today.draftPhotos}
+                photosEnabled={!session}
                 onChangePhotos={today.changePhotos}
                 onSave={today.save}
                 onCancel={today.editing ? today.cancelEdit : undefined}

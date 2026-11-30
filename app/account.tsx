@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { AppHeader } from '../src/AppHeader';
@@ -5,6 +6,7 @@ import { useAuth } from '../src/auth/AuthProvider';
 import { Button, Page, styles, Text } from '../src/ui';
 
 export default function Account() {
+  const router = useRouter();
   const { session, signOut } = useAuth();
   const working = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -35,15 +37,15 @@ export default function Account() {
         <Text style={styles.body}>
           {session?.user.email ?? '로그인했어요.'}
         </Text>
-        <Text style={styles.muted}>
-          계정에 일기를 저장하는 기능을 준비하고 있어요. 이 기기에 작성한 기록은
-          기기에 보관돼요.
-        </Text>
       </View>
       <Button
         label="이 기기에서 로그아웃"
         disabled={busy}
         onPress={() => void logout()}
+      />
+      <Button
+        label="오늘로 돌아가기"
+        onPress={() => router.dismissTo('/(guest)')}
       />
       {error && (
         <Text accessibilityRole="alert" style={styles.muted}>
