@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  Alert,
   Animated,
   Easing,
   Keyboard,
@@ -20,6 +21,7 @@ import {
 import { dateLabel } from '../dates';
 import { Button, color, Page, styles, Text } from '../ui';
 import { EntryEditor } from './EntryEditor';
+import { useJournalDraft } from './useJournalDraft';
 import { emptyPhotos, type EntryPhoto } from './entryPhotos';
 
 type Props = {
@@ -37,6 +39,9 @@ export function JournalWriteSheet({
   onClose,
   onSave,
 }: Props) {
+  const drafts = useJournalDraft();
+  const [originalVersion, setOriginalVersion] = useState<string | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [body, setBody] = useState('');
   const [photos, setPhotos] = useState(emptyPhotos);
@@ -63,6 +68,28 @@ export function JournalWriteSheet({
     });
     return () => progress.stopAnimation();
   }, [progress]);
+
+  useEffect(() => {
+    let active = true;
+    void drafts
+      .load(date)
+      .then((stored) => {
+        if (!active) return;
+        if (stored) {
+          setOriginalVersion(stored.originalVersion);
+          setBody(stored.body);
+          setPhotos(stored.photos);
+        }
+        setDraftReady(true);
+      })
+      .catch(() => {
+        if (active)
+          Alert.alert('기기 초안을 불러오지 못했어요. 닫고 다시 열어 주세요.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [date, drafts]);
 
   function animate(
     toValue: number,
@@ -164,14 +191,37 @@ export function JournalWriteSheet({
                     body={body}
                     photos={photos}
                     photosEnabled={photosEnabled}
-                    busy={busy}
+                    busy={busy || !draftReady}
                     placeholder="그날의 하루를 기록해 보세요"
-                    onChange={setBody}
-                    onChangePhotos={setPhotos}
+                    onChange={(body) => {
+                      setBody(body);
+                      drafts.change(date, { body, photos, originalVersion });
+                    }}
+                    onChangePhotos={(photos) => {
+                      setPhotos(photos);
+                      drafts.change(date, { body, photos, originalVersion });
+                    }}
                     onCancel={cancel}
                     onSave={async () => {
-                      if (!closing.current && (await onSave(body, photos))) {
-                        dismiss();
+                      if (closing.current) return;
+                      if (originalVersion !== null) {
+                        Alert.alert(
+                          '수정하던 일기가 더 이상 없어요. 초안은 기기에 남아 있어요.',
+                        );
+                        return;
+                      }
+                      try {
+                        await drafts.flush(date);
+                        if (await onSave(body, photos)) {
+                          void drafts
+                            .complete(date, { body, photos, originalVersion })
+                            .catch(() =>
+                              Alert.alert('기기 초안을 정리하지 못했어요.'),
+                            );
+                          dismiss();
+                        }
+                      } catch {
+                        Alert.alert('기기에 초안을 저장하지 못했어요.');
                       }
                     }}
                   />

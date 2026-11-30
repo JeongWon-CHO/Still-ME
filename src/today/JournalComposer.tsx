@@ -14,6 +14,7 @@ type Props = {
   onChangePhotos: (photos: EntryPhoto[]) => void;
   onSave: () => void;
   onCancel?: () => void;
+  saveLabel?: string;
 };
 
 export function JournalComposer({
@@ -26,6 +27,7 @@ export function JournalComposer({
   onChangePhotos,
   onSave,
   onCancel,
+  saveLabel,
 }: Props) {
   const [picking, setPicking] = useState(false);
   const busy = saving || picking;
@@ -63,7 +65,11 @@ export function JournalComposer({
             <Button label="취소" disabled={busy} onPress={onCancel} />
           )}
           <Button
-            label={saving ? '저장 중' : onCancel ? '변경 사항 저장' : '저장'}
+            label={
+              saving
+                ? '저장 중'
+                : (saveLabel ?? (onCancel ? '변경 사항 저장' : '저장'))
+            }
             primary
             disabled={busy}
             onPress={onSave}

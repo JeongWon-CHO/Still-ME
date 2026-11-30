@@ -8,7 +8,7 @@ import {
   type EntryPhoto,
 } from './journal/entryPhotos';
 
-export type Entry = { date: string; body: string };
+export type Entry = { date: string; body: string; updatedAt: string };
 export type EntryWithPhotos = Entry & { photos: EntryPhoto[] };
 export type Review = {
   cycle: Cycle;
@@ -30,7 +30,7 @@ async function openDiary() {
     const { user_version } = (await db.getFirstAsync<{ user_version: number }>(
       'PRAGMA user_version',
     ))!;
-    if (user_version < 2) {
+    if (user_version < 4) {
       await db.withTransactionAsync(async () => {
         if (user_version === 0) {
           await db.execAsync(`
@@ -39,11 +39,33 @@ async function openDiary() {
             CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
           `);
         }
-        await db.execAsync(`
+        if (user_version < 2)
+          await db.execAsync(`
           ALTER TABLE entries ADD COLUMN photos_json TEXT NOT NULL DEFAULT '[]';
           ALTER TABLE entries ADD COLUMN photo_count INTEGER NOT NULL DEFAULT 0;
-          PRAGMA user_version = 2;
         `);
+        await db.execAsync(`
+          CREATE TABLE IF NOT EXISTS journal_drafts (
+            owner TEXT NOT NULL,
+            date TEXT NOT NULL,
+            body TEXT NOT NULL,
+            photos_json TEXT NOT NULL,
+            original_version TEXT,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (owner, date)
+          );
+        `);
+        if (user_version === 3) {
+          const columns = await db.getAllAsync<{ name: string }>(
+            'PRAGMA table_info(journal_drafts)',
+          );
+          if (columns.some(({ name }) => name === 'original_body')) {
+            await db.execAsync(
+              'ALTER TABLE journal_drafts RENAME COLUMN original_body TO original_version',
+            );
+          }
+        }
+        await db.execAsync('PRAGMA user_version = 4');
       });
     }
     return db;
@@ -68,7 +90,12 @@ export async function saveEntry(
   {
     onlyIfMissing = false,
     photos,
-  }: { onlyIfMissing?: boolean; photos?: EntryPhoto[] } = {},
+    originalVersion,
+  }: {
+    onlyIfMissing?: boolean;
+    photos?: EntryPhoto[];
+    originalVersion?: string;
+  } = {},
 ) {
   if (
     photos &&
@@ -86,29 +113,43 @@ export async function saveEntry(
     ? 'DO NOTHING'
     : 'DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at' +
       updatePhotos;
+  if (originalVersion !== undefined) {
+    const updatedAt = new Date().toISOString();
+    const result = await db.runAsync(
+      `UPDATE entries SET body = ?, updated_at = ?${photos === undefined ? '' : ', photos_json = ?, photo_count = ?'} WHERE date = ? AND updated_at = ?`,
+      body.trim(),
+      updatedAt,
+      ...(photos === undefined ? [] : [JSON.stringify(photos), photos.length]),
+      date,
+      originalVersion,
+    );
+    return result.changes > 0 ? updatedAt : null;
+  }
+  const updatedAt = new Date().toISOString();
   const result = await db.runAsync(
     `INSERT INTO entries (id, date, body, updated_at, photos_json, photo_count)
      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(date) ${conflict}`,
     Crypto.randomUUID(),
     date,
     body.trim(),
-    new Date().toISOString(),
+    updatedAt,
     JSON.stringify(photos ?? emptyPhotos),
     photos?.length ?? 0,
   );
-  return result.changes > 0;
+  return result.changes > 0 ? updatedAt : null;
 }
 
 export async function loadEntry(date: string): Promise<EntryWithPhotos | null> {
   const db = await getDatabase();
   const entry = await db.getFirstAsync<Entry & { photos_json: string }>(
-    'SELECT date, body, photos_json FROM entries WHERE date = ?',
+    'SELECT date, body, updated_at AS updatedAt, photos_json FROM entries WHERE date = ?',
     date,
   );
   return entry
     ? {
         date: entry.date,
         body: entry.body,
+        updatedAt: entry.updatedAt,
         photos: JSON.parse(entry.photos_json),
       }
     : null;
@@ -140,7 +181,7 @@ export async function setSetting(key: string, value: string) {
 export async function loadEntriesInRange(start: string, end: string) {
   const db = await getDatabase();
   return db.getAllAsync<Entry>(
-    'SELECT date, body FROM entries WHERE date >= ? AND date < ? ORDER BY date DESC',
+    'SELECT date, body, updated_at AS updatedAt FROM entries WHERE date >= ? AND date < ? ORDER BY date DESC',
     start,
     end,
   );
@@ -158,7 +199,7 @@ export async function loadPastEntries(
   }[cycle];
   const db = await getDatabase();
   return db.getAllAsync<Entry>(
-    `SELECT date, body FROM entries WHERE date < ? AND ${rule[0]} = ? ORDER BY date DESC LIMIT ?`,
+    `SELECT date, body, updated_at AS updatedAt FROM entries WHERE date < ? AND ${rule[0]} = ? ORDER BY date DESC LIMIT ?`,
     date,
     rule[1],
     limit,

@@ -15,6 +15,7 @@ import { EntryEditor } from './EntryEditor';
 import type { EntryPhoto } from './entryPhotos';
 import { JournalPhotoGrid, JournalPhotoViewer } from './JournalPhotos';
 
+import { useJournalDraft } from './useJournalDraft';
 import { useJournalEntry } from './useJournalEntry';
 
 type Props = {
@@ -26,11 +27,12 @@ type Props = {
 export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
   const { session } = useAuth();
   const { loadEntryPhotos, saveEntry } = useJournalEntry();
+  const drafts = useJournalDraft();
   const [photos, setPhotos] = useState<EntryPhoto[]>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [viewing, setViewing] = useState<EntryPhoto>();
-  const [draft, setDraft] = useState<{ body: string; photos: EntryPhoto[] }>();
+  const [draft, setDraft] = useState<import('./draftStore').JournalDraft>();
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
 
@@ -68,10 +70,22 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
     writing.current = true;
     setSaving(true);
     try {
-      await saveEntry(entry.date, body, { photos: draft.photos });
+      await drafts.flush(entry.date);
+      const saved = await saveEntry(entry.date, body, {
+        photos: draft.photos,
+        onlyIfMissing: draft.originalVersion === null,
+        originalVersion: draft.originalVersion ?? undefined,
+      });
+      if (!saved) {
+        Alert.alert('저장된 일기가 바뀌었어요. 초안은 기기에 남아 있어요.');
+        return;
+      }
+      void drafts
+        .complete(entry.date, draft)
+        .catch(() => Alert.alert('기기 초안을 정리하지 못했어요.'));
       setPhotos(draft.photos);
       setDraft(undefined);
-      onSaved({ ...entry, body });
+      onSaved({ ...entry, body, updatedAt: saved });
       Keyboard.dismiss();
     } catch {
       Alert.alert('일기를 저장하지 못했어요. 다시 시도해 주세요.');
@@ -103,7 +117,24 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
                   label="수정"
                   disabled={!photos}
                   onPress={() => {
-                    if (photos) setDraft({ body: entry.body, photos });
+                    if (!photos || writing.current) return;
+                    writing.current = true;
+                    void drafts
+                      .load(entry.date)
+                      .then(
+                        (stored) =>
+                          setDraft(
+                            stored ?? {
+                              body: entry.body,
+                              photos,
+                              originalVersion: entry.updatedAt,
+                            },
+                          ),
+                        () => Alert.alert('기기 초안을 불러오지 못했어요.'),
+                      )
+                      .finally(() => {
+                        writing.current = false;
+                      });
                   }}
                 />
               </View>
@@ -117,12 +148,16 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
                 photos={draft.photos}
                 photosEnabled={!session}
                 busy={saving}
-                onChange={(body) =>
-                  setDraft((current) => current && { ...current, body })
-                }
-                onChangePhotos={(photos) =>
-                  setDraft((current) => current && { ...current, photos })
-                }
+                onChange={(body) => {
+                  const next = { ...draft, body };
+                  drafts.change(entry.date, next);
+                  setDraft(next);
+                }}
+                onChangePhotos={(photos) => {
+                  const next = { ...draft, photos };
+                  drafts.change(entry.date, next);
+                  setDraft(next);
+                }}
                 onCancel={close}
                 onSave={save}
               />
