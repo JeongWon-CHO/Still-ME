@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
+import { dateLabel } from '../../src/dates';
 import { Dialog } from '../../src/Dialog';
 import type { EntryPhoto } from '../../src/journal/entryPhotos';
 import { JournalEntryModal } from '../../src/journal/JournalEntryModal';
@@ -23,6 +24,7 @@ export default function Today() {
   const [viewingPhoto, setViewingPhoto] = useState<EntryPhoto>();
   const [deleteDate, setDeleteDate] = useState<string>();
   const [deleteError, setDeleteError] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const savedEntry = today.editing ? null : today.entry;
 
   async function confirmDelete() {
@@ -86,10 +88,34 @@ export default function Today() {
                 photosEnabled={!session}
                 onChangePhotos={today.changePhotos}
                 onSave={today.save}
-                onCancel={today.editing ? today.cancelEdit : undefined}
+                saveLabel={today.editing ? '변경 사항 저장' : '저장'}
+                onCancel={
+                  today.isDraftOpen
+                    ? () => setDiscarding(true)
+                    : today.editing
+                      ? today.cancelEdit
+                      : undefined
+                }
               />
             )}
           </View>
+          {today.draftDates.some(
+            (date) => date !== today.date || !today.isDraftOpen,
+          ) && (
+            <View style={styles.card}>
+              <Text style={styles.heading}>저장된 초안</Text>
+              {today.draftDates
+                .filter((date) => date !== today.date || !today.isDraftOpen)
+                .map((date) => (
+                  <Button
+                    key={date}
+                    label={dateLabel(date)}
+                    disabled={today.busy}
+                    onPress={() => today.openDraft(date)}
+                  />
+                ))}
+            </View>
+          )}
           <JournalHistory
             past={today.past}
             pastStatus={today.pastStatus}
@@ -99,6 +125,28 @@ export default function Today() {
             onOpenEntry={setSelectedEntry}
           />
         </>
+      )}
+      {discarding && (
+        <Dialog
+          title="작성하던 내용을 어떻게 할까요?"
+          onClose={() => setDiscarding(false)}
+        >
+          <Button
+            label="초안으로 남기기"
+            primary
+            onPress={() => {
+              setDiscarding(false);
+              today.cancelEdit();
+            }}
+          />
+          <Button
+            label="변경 내용 버리기"
+            onPress={() => {
+              setDiscarding(false);
+              void today.discardDraft();
+            }}
+          />
+        </Dialog>
       )}
       {today.entry && deleteDate === today.date && (
         <Dialog

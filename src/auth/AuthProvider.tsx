@@ -25,6 +25,7 @@ type Auth = {
   ready: boolean;
   storageError: boolean;
   waitingForSession: boolean;
+  offlineUserId: string | null;
   configured: boolean;
   session: Session | null;
   guest: boolean;
@@ -48,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [guest, setGuest] = useState<boolean>();
   const [recent, setRecent] = useState<Provider | null>(null);
   const [storageError, setStorageError] = useState(false);
+  const [offlineUserId, setOfflineUserId] = useState<string | null>(null);
   const [waitingForSession, setWaitingForSession] = useState(false);
   const [storageAttempt, setStorageAttempt] = useState(0);
   const [pending, setPending] = useState<Provider | null>(null);
@@ -101,6 +103,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .then((storedSession) => {
             if (!active || revision !== authEvent) return;
             setWaitingForSession(Boolean(storedSession));
+            const stored = storedSession
+              ? (JSON.parse(storedSession) as Partial<Session>)
+              : null;
+            const id = stored?.user?.id;
+            setOfflineUserId(typeof id === 'string' && id ? id : null);
             setSession(null);
           })
           .catch(() => {
@@ -109,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       setWaitingForSession(false);
+      setOfflineUserId(null);
       if (event === 'SIGNED_OUT' && hadSession.current && !signingOut.current) {
         setGuest(false);
         setMessage('로그인이 만료됐어요. 다시 로그인해 주세요.');
@@ -305,6 +313,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ready: guest !== undefined && session !== undefined,
         storageError,
         waitingForSession,
+        offlineUserId,
         configured: supabase !== null,
         session: session ?? null,
         guest: guest === true,

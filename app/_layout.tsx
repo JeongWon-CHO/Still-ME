@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator } from 'react-native';
 import { AppHeader } from '../src/AppHeader';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
+import { OfflineDraftScreen } from '../src/journal/OfflineDraftScreen';
 import { Button, color, Page, styles, Text } from '../src/ui';
 
 const fontAssets = {
@@ -20,6 +21,7 @@ function Navigation() {
     ready,
     storageError,
     waitingForSession,
+    offlineUserId,
     retryStartup,
     session,
     guest,
@@ -31,6 +33,15 @@ function Navigation() {
         <Text style={styles.body}>기기 저장소를 열지 못했어요.</Text>
         <Button label="다시 시도" onPress={retryStartup} />
       </Page>
+    );
+  }
+  if (waitingForSession && offlineUserId) {
+    return (
+      <OfflineDraftScreen
+        key={offlineUserId}
+        userId={offlineUserId}
+        onRetry={retryStartup}
+      />
     );
   }
   if (waitingForSession) {

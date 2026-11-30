@@ -30,12 +30,14 @@ export function useJournalEntry() {
       date,
       body,
       onlyIfMissing,
+      originalVersion,
     }: {
       userId: string;
       date: string;
       body: string;
       onlyIfMissing: boolean;
-    }) => saveJournalEntry(userId, date, body, onlyIfMissing),
+      originalVersion?: string;
+    }) => saveJournalEntry(userId, date, body, onlyIfMissing, originalVersion),
     networkMode: 'always',
   });
   const { mutateAsync: remove } = useMutation({
@@ -55,7 +57,14 @@ export function useJournalEntry() {
           queryKey: [...key, date],
           queryFn: ({ signal }) => fetchJournalEntry(userId, date, signal),
         });
-        return row && { date, body: row.body, photos: emptyPhotos };
+        return (
+          row && {
+            date,
+            body: row.body,
+            updatedAt: row.updatedAt,
+            photos: emptyPhotos,
+          }
+        );
       },
       async loadEntryPhotos() {
         return emptyPhotos;
@@ -95,8 +104,12 @@ export function useJournalEntry() {
           },
         });
       },
-      async saveEntry(date, body, { onlyIfMissing = false } = {}) {
-        return save({ userId, date, body, onlyIfMissing });
+      async saveEntry(
+        date,
+        body,
+        { onlyIfMissing = false, originalVersion } = {},
+      ) {
+        return save({ userId, date, body, onlyIfMissing, originalVersion });
       },
       async deleteEntry(date) {
         await remove({ userId, date });
