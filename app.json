@@ -5,6 +5,7 @@
     "scheme": "stillme",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/APPICON-planet.png",
     "ios": {
       "bundleIdentifier": "com.ahinarium.stillme",
       "usesAppleSignIn": true
@@ -12,10 +13,23 @@
     "android": {
       "package": "com.ahinarium.stillme",
       "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/app-icon-android-foreground.png",
+        "backgroundColor": "#FAF6F2"
+      },
       "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"]
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FAF6F2",
+          "image": "./assets/splash-planet.png",
+          "imageWidth": 148,
+          "resizeMode": "contain"
+        }
+      ],
       [
         "expo-sqlite",
         {
