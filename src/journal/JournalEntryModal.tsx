@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { dateLabel } from '../dates';
 import type { Entry } from '../store';
-import { useAuth } from '../auth/AuthProvider';
 import { Button, Page, styles, Text } from '../ui';
 import { EntryEditor } from './EntryEditor';
 import type { EntryPhoto } from './entryPhotos';
@@ -25,7 +24,6 @@ type Props = {
 };
 
 export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
-  const { session } = useAuth();
   const { loadEntryPhotos, saveEntry } = useJournalEntry();
   const drafts = useJournalDraft();
   const [photos, setPhotos] = useState<EntryPhoto[]>();
@@ -146,7 +144,6 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
               <EntryEditor
                 body={draft.body}
                 photos={draft.photos}
-                photosEnabled={!session}
                 busy={saving}
                 onChange={(body) => {
                   const next = { ...draft, body };

@@ -30,7 +30,7 @@ async function openDiary() {
     const { user_version } = (await db.getFirstAsync<{ user_version: number }>(
       'PRAGMA user_version',
     ))!;
-    if (user_version < 4) {
+    if (user_version < 5) {
       await db.withTransactionAsync(async () => {
         if (user_version === 0) {
           await db.execAsync(`
@@ -65,7 +65,16 @@ async function openDiary() {
             );
           }
         }
-        await db.execAsync('PRAGMA user_version = 4');
+        await db.execAsync(`
+          CREATE TABLE IF NOT EXISTS journal_photo_cleanup (
+            owner TEXT NOT NULL,
+            date TEXT NOT NULL,
+            photo_id TEXT NOT NULL,
+            due_at INTEGER NOT NULL,
+            PRIMARY KEY (owner, date, photo_id)
+          );
+          PRAGMA user_version = 5;
+        `);
       });
     }
     return db;

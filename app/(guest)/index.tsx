@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
-import { useAuth } from '../../src/auth/AuthProvider';
 import { dateLabel } from '../../src/dates';
 import { Dialog } from '../../src/Dialog';
 import type { EntryPhoto } from '../../src/journal/entryPhotos';
@@ -18,7 +17,6 @@ import { useToday } from '../../src/today/useToday';
 import { Button, Page, styles, Text } from '../../src/ui';
 
 export default function Today() {
-  const { session } = useAuth();
   const today = useToday();
   const [selectedEntry, setSelectedEntry] = useState<Entry>();
   const [viewingPhoto, setViewingPhoto] = useState<EntryPhoto>();
@@ -85,7 +83,6 @@ export default function Today() {
                 message={today.message}
                 onChangeBody={today.changeBody}
                 photos={today.draftPhotos}
-                photosEnabled={!session}
                 onChangePhotos={today.changePhotos}
                 onSave={today.save}
                 saveLabel={today.editing ? '변경 사항 저장' : '저장'}

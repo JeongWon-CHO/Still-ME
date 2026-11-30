@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
+import { retryJournalPhotoCleanup } from '../../src/journal/journalPhotoCleanup';
 import { refreshReminderTimeZone } from '../../src/reminders';
 import { color, fonts } from '../../src/ui';
 
@@ -49,6 +50,17 @@ function DiarySession() {
 }
 
 function DiaryTabs() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (!userId) return;
+    const retry = () => void retryJournalPhotoCleanup(userId).catch(() => {});
+    retry();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') retry();
+    });
+    return () => subscription.remove();
+  }, [userId]);
   const fontsLoaded = isLoaded(fonts['500']);
   const router = useRouter();
   const blurTargets = useMemo(
