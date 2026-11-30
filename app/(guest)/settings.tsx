@@ -53,7 +53,7 @@ export default function Settings() {
       if (permission === 'exact') {
         Alert.alert(
           '정확한 알림 시간 설정이 필요해요',
-          '밤 10시에 알림을 받으려면 알람 및 리마인더 권한을 허용해 주세요.',
+          '정해진 시간에 알림을 받으려면 알람 및 리마인더 권한을 허용해 주세요.',
         );
         return;
       }
@@ -118,7 +118,7 @@ export default function Settings() {
             {
               id: 'review',
               title: '주간 회고 알림',
-              time: '일요일 밤 10시',
+              time: '일요일 밤 9시',
               enabled: review,
             },
           ] as const
