@@ -1,11 +1,12 @@
 import { useRouter } from 'expo-router';
+import { ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Switch, View } from 'react-native';
+import { Alert, Linking, Pressable, Switch, View } from 'react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { AppHeader } from '../../src/AppHeader';
 import { ensurePermission, scheduleReminders } from '../../src/reminders';
 import { getDatabase, setSetting } from '../../src/store';
-import { Button, color, Page, styles, Text } from '../../src/ui';
+import { color, Page, styles, Text } from '../../src/ui';
 
 export default function Settings() {
   const router = useRouter();
@@ -90,12 +91,18 @@ export default function Settings() {
       <Text style={styles.heading} accessibilityRole="header">
         계정
       </Text>
-      <View style={styles.card}>
-        <Button
-          label={session ? '계정 관리' : '로그인하기'}
-          onPress={() => router.push(session ? '/account' : '/login')}
-        />
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push(session ? '/account' : '/login')}
+        style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}
+      >
+        <View style={styles.row}>
+          <Text style={styles.body}>
+            {session ? '계정 관리' : '로그인하기'}
+          </Text>
+          <ChevronRight size={17} color={color.muted} accessible={false} />
+        </View>
+      </Pressable>
       <Text style={styles.heading} accessibilityRole="header">
         알림
       </Text>
