@@ -75,7 +75,17 @@ function Navigation() {
         <Stack.Screen name="auth/callback" />
       </Stack.Protected>
       <Stack.Protected guard={Boolean(session)}>
-        <Stack.Screen name="account" />
+        <Stack.Screen
+          name="account"
+          options={{
+            title: '계정',
+            headerShown: true,
+            headerBackButtonDisplayMode: 'minimal',
+            headerStyle: { backgroundColor: color.canvas },
+            headerTintColor: color.ink,
+            headerShadowVisible: false,
+          }}
+        />
       </Stack.Protected>
     </Stack>
   );
