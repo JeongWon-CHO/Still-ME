@@ -4,7 +4,7 @@ import { color } from '../ui';
 import { photoSource, type EntryPhoto } from './entryPhotos';
 
 const GAP = 8;
-const PEEK = 44;
+const MAX_SIDE_INSET = 28;
 
 export function JournalPhotoPeek({
   photos,
@@ -45,7 +45,8 @@ export function JournalPhotoPeek({
     });
   }
 
-  const cardWidth = width - Math.min(PEEK, width * 0.18) - GAP;
+  const sideInset = Math.min(MAX_SIDE_INSET, width * 0.09);
+  const cardWidth = width - sideInset * 2;
   return (
     <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
       {cardWidth > 0 && (
@@ -57,7 +58,7 @@ export function JournalPhotoPeek({
           decelerationRate="fast"
           contentContainerStyle={[
             styles.track,
-            { paddingRight: width - cardWidth },
+            { paddingHorizontal: sideInset },
           ]}
         >
           {photos.map((photo, index) =>
