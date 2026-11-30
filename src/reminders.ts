@@ -5,6 +5,7 @@ import { getDatabase } from './store';
 
 const channelId = 'journal-reminders';
 const prefix = 'still-me-reminder-';
+const scheduleVersion = 2;
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -38,15 +39,22 @@ export async function ensurePermission() {
 export async function scheduleReminders(diary: boolean, review: boolean) {
   const pending = await Notifications.getAllScheduledNotificationsAsync();
   const granted = (await Notifications.getPermissionsAsync()).granted;
-  const weekdays = granted
-    ? Array.from({ length: 7 }, (_, index) => index + 1).filter(
-        (weekday) => diary || (weekday === 1 && review),
-      )
-    : [];
-  for (const weekday of weekdays) {
-    const isReview = weekday === 1 && review;
+  const reminders = [
+    ...(diary
+      ? Array.from({ length: 7 }, (_, index) => ({
+          identifier: prefix + (index + 1),
+          weekday: index + 1,
+          isReview: false,
+        }))
+      : []),
+    ...(review
+      ? [{ identifier: prefix + 'review', weekday: 1, isReview: true }]
+      : []),
+  ];
+  const scheduled = granted ? reminders : [];
+  for (const { identifier, weekday, isReview } of scheduled) {
     await Notifications.scheduleNotificationAsync({
-      identifier: prefix + weekday,
+      identifier,
       content: {
         title: isReview
           ? '한 주를 돌아볼 시간이에요'
@@ -59,7 +67,7 @@ export async function scheduleReminders(diary: boolean, review: boolean) {
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
         weekday,
-        hour: 22,
+        hour: isReview ? 21 : 22,
         minute: 0,
         channelId,
       },
@@ -70,7 +78,7 @@ export async function scheduleReminders(diary: boolean, review: boolean) {
       .filter(
         (item) =>
           item.identifier.startsWith(prefix) &&
-          !weekdays.some((weekday) => item.identifier === prefix + weekday),
+          !scheduled.some(({ identifier }) => item.identifier === identifier),
       )
       .map((item) =>
         Notifications.cancelScheduledNotificationAsync(item.identifier),
@@ -79,24 +87,26 @@ export async function scheduleReminders(diary: boolean, review: boolean) {
   const db = await getDatabase();
   await db.runAsync(
     'INSERT OR REPLACE INTO settings VALUES (?, ?)',
-    'reminder-time-zone',
-    timeZone(),
+    'reminder-schedule',
+    scheduleKey(),
   );
 }
 
-function timeZone() {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+function scheduleKey() {
+  return (
+    scheduleVersion + '/' + Intl.DateTimeFormat().resolvedOptions().timeZone
+  );
 }
 
 export async function refreshReminderTimeZone() {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{ key: string; value: string }>(
-    "SELECT * FROM settings WHERE key IN ('diary-reminder', 'review-reminder', 'reminder-time-zone')",
+    "SELECT * FROM settings WHERE key IN ('diary-reminder', 'review-reminder', 'reminder-schedule')",
   );
   const values = new Map(rows.map((row) => [row.key, row.value]));
   const diary = values.get('diary-reminder') === '1';
   const review = values.get('review-reminder') === '1';
-  if ((diary || review) && values.get('reminder-time-zone') !== timeZone()) {
+  if ((diary || review) && values.get('reminder-schedule') !== scheduleKey()) {
     await scheduleReminders(diary, review);
   }
 }

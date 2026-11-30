@@ -1,12 +1,9 @@
-import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
-import { AppHeader } from '../src/AppHeader';
 import { useAuth } from '../src/auth/AuthProvider';
 import { Button, Page, styles, Text } from '../src/ui';
 
 export default function Account() {
-  const router = useRouter();
   const { session, signOut } = useAuth();
   const working = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -28,11 +25,7 @@ export default function Account() {
   }
 
   return (
-    <Page modal>
-      <AppHeader />
-      <Text accessibilityRole="header" style={styles.heading}>
-        계정
-      </Text>
+    <Page modal topInset={false}>
       <View style={styles.card}>
         <Text style={styles.body}>
           {session?.user.email ?? '로그인했어요.'}
@@ -42,10 +35,6 @@ export default function Account() {
         label="이 기기에서 로그아웃"
         disabled={busy}
         onPress={() => void logout()}
-      />
-      <Button
-        label="오늘로 돌아가기"
-        onPress={() => router.dismissTo('/(guest)')}
       />
       {error && (
         <Text accessibilityRole="alert" style={styles.muted}>

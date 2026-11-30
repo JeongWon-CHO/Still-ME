@@ -107,15 +107,20 @@ export function useTabContentBottomPadding() {
 export function Page({
   children,
   modal = false,
+  topInset = true,
   scrollRef,
 }: {
   children: ReactNode;
   modal?: boolean;
+  topInset?: boolean;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
   const paddingBottom = useTabContentBottomPadding();
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={styles.safe}
+      edges={topInset ? ['top', 'left', 'right'] : ['left', 'right']}
+    >
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={[

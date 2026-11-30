@@ -1,11 +1,12 @@
 import { useRouter } from 'expo-router';
+import { ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Switch, View } from 'react-native';
+import { Alert, Linking, Pressable, Switch, View } from 'react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { AppHeader } from '../../src/AppHeader';
 import { ensurePermission, scheduleReminders } from '../../src/reminders';
 import { getDatabase, setSetting } from '../../src/store';
-import { Button, color, Page, styles, Text } from '../../src/ui';
+import { color, Page, styles, Text } from '../../src/ui';
 
 export default function Settings() {
   const router = useRouter();
@@ -52,7 +53,7 @@ export default function Settings() {
       if (permission === 'exact') {
         Alert.alert(
           '정확한 알림 시간 설정이 필요해요',
-          '밤 10시에 알림을 받으려면 알람 및 리마인더 권한을 허용해 주세요.',
+          '정해진 시간에 알림을 받으려면 알람 및 리마인더 권한을 허용해 주세요.',
         );
         return;
       }
@@ -90,12 +91,18 @@ export default function Settings() {
       <Text style={styles.heading} accessibilityRole="header">
         계정
       </Text>
-      <View style={styles.card}>
-        <Button
-          label={session ? '계정 관리' : '로그인하기'}
-          onPress={() => router.push(session ? '/account' : '/login')}
-        />
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push(session ? '/account' : '/login')}
+        style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}
+      >
+        <View style={styles.row}>
+          <Text style={styles.body}>
+            {session ? '계정 관리' : '로그인하기'}
+          </Text>
+          <ChevronRight size={17} color={color.muted} accessible={false} />
+        </View>
+      </Pressable>
       <Text style={styles.heading} accessibilityRole="header">
         알림
       </Text>
@@ -111,7 +118,7 @@ export default function Settings() {
             {
               id: 'review',
               title: '주간 회고 알림',
-              time: '일요일 밤 10시',
+              time: '일요일 밤 9시',
               enabled: review,
             },
           ] as const
@@ -134,15 +141,19 @@ export default function Settings() {
           <Text style={styles.muted}>알림 설정을 불러오지 못했어요.</Text>
         )}
       </View>
-      <Text style={styles.heading} accessibilityRole="header">
-        기록 보관
-      </Text>
-      <View style={styles.card}>
-        <Text style={styles.body}>이 기기에 보관 중</Text>
-        <Text style={styles.muted}>
-          앱을 삭제하면 이 기기에 저장한 일기와 회고를 잃을 수 있어요.
-        </Text>
-      </View>
+      {!session && (
+        <>
+          <Text style={styles.heading} accessibilityRole="header">
+            기록 보관
+          </Text>
+          <View style={styles.card}>
+            <Text style={styles.body}>이 기기에 보관 중</Text>
+            <Text style={styles.muted}>
+              앱을 삭제하면 이 기기에 저장한 일기와 회고를 잃을 수 있어요.
+            </Text>
+          </View>
+        </>
+      )}
     </Page>
   );
 }
