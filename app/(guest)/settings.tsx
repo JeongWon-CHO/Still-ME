@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Switch, View } from 'react-native';
+import { useAuth } from '../../src/auth/AuthProvider';
 import { AppHeader } from '../../src/AppHeader';
 import { ensurePermission, scheduleReminders } from '../../src/reminders';
 import { getDatabase, setSetting } from '../../src/store';
@@ -8,6 +9,7 @@ import { Button, color, Page, styles, Text } from '../../src/ui';
 
 export default function Settings() {
   const router = useRouter();
+  const { session } = useAuth();
   const [diary, setDiary] = useState(false);
   const [review, setReview] = useState(false);
   const [ready, setReady] = useState(false);
@@ -89,7 +91,10 @@ export default function Settings() {
         계정
       </Text>
       <View style={styles.card}>
-        <Button label="로그인하기" onPress={() => router.push('/login')} />
+        <Button
+          label={session ? '계정 관리' : '로그인하기'}
+          onPress={() => router.push(session ? '/account' : '/login')}
+        />
       </View>
       <Text style={styles.heading} accessibilityRole="header">
         알림

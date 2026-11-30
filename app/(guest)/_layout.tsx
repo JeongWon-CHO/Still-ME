@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { isLoaded } from 'expo-font';
 import { BookOpen, CalendarDays, History, Settings } from 'lucide-react-native';
@@ -9,8 +10,15 @@ import {
 import { Tabs, useRouter } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 import { StatusBar } from 'expo-status-bar';
-import { createRef, useEffect, useMemo, type ComponentRef } from 'react';
+import {
+  createRef,
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentRef,
+} from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
+import { useAuth } from '../../src/auth/AuthProvider';
 import { refreshReminderTimeZone } from '../../src/reminders';
 import { color, fonts } from '../../src/ui';
 
@@ -26,7 +34,21 @@ const tabs = [
   { name: 'settings', title: '설정', icon: Settings, symbol: 'gearshape' },
 ] as const;
 
-export default function DiaryTabs() {
+export default function DiaryLayout() {
+  const { session } = useAuth();
+  return <DiarySession key={session?.user.id ?? 'guest'} />;
+}
+
+function DiarySession() {
+  const [client] = useState(() => new QueryClient());
+  return (
+    <QueryClientProvider client={client}>
+      <DiaryTabs />
+    </QueryClientProvider>
+  );
+}
+
+function DiaryTabs() {
   const fontsLoaded = isLoaded(fonts['500']);
   const router = useRouter();
   const blurTargets = useMemo(

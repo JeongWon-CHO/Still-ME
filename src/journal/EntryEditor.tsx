@@ -7,6 +7,7 @@ import { JournalPhotoPicker } from './JournalPhotoPicker';
 type Props = {
   body: string;
   photos: EntryPhoto[];
+  photosEnabled?: boolean;
   busy: boolean;
   placeholder?: string;
   onChange: (body: string) => void;
@@ -18,6 +19,7 @@ type Props = {
 export function EntryEditor({
   body,
   photos,
+  photosEnabled = true,
   busy,
   placeholder,
   onChange,
@@ -30,13 +32,15 @@ export function EntryEditor({
 
   return (
     <>
-      <JournalPhotoPicker
-        photos={photos}
-        busy={busy}
-        picking={picking}
-        onPickingChange={setPicking}
-        onChange={onChangePhotos}
-      />
+      {photosEnabled && (
+        <JournalPhotoPicker
+          photos={photos}
+          busy={busy}
+          picking={picking}
+          onPickingChange={setPicking}
+          onChange={onChangePhotos}
+        />
+      )}
       <TextInput
         multiline
         value={body}

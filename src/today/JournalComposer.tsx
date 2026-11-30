@@ -7,6 +7,7 @@ import { Button, color, styles, Text, TextInput } from '../ui';
 type Props = {
   body: string;
   photos: EntryPhoto[];
+  photosEnabled?: boolean;
   saving: boolean;
   message: string;
   onChangeBody: (body: string) => void;
@@ -18,6 +19,7 @@ type Props = {
 export function JournalComposer({
   body,
   photos,
+  photosEnabled = true,
   saving,
   message,
   onChangeBody,
@@ -30,13 +32,15 @@ export function JournalComposer({
 
   return (
     <>
-      <JournalPhotoPicker
-        photos={photos}
-        busy={saving}
-        picking={picking}
-        onPickingChange={setPicking}
-        onChange={onChangePhotos}
-      />
+      {photosEnabled && (
+        <JournalPhotoPicker
+          photos={photos}
+          busy={saving}
+          picking={picking}
+          onPickingChange={setPicking}
+          onChange={onChangePhotos}
+        />
+      )}
       <TextInput
         multiline
         accessibilityLabel="오늘 일기 본문"

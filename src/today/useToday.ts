@@ -4,15 +4,12 @@ import { Alert } from 'react-native';
 import type { Cycle } from '../dates';
 import { emptyPhotos, type EntryPhoto } from '../journal/entryPhotos';
 import {
-  deleteEntry,
   getDatabase,
-  loadEntry,
-  loadPastEntries,
-  saveEntry,
   setSetting,
   type Entry,
   type EntryWithPhotos,
 } from '../store';
+import { useJournalEntry } from '../journal/useJournalEntry';
 import { useTodayDate } from '../useTodayDate';
 
 export const cycles = { week: '주', month: '월', year: '연' };
@@ -35,6 +32,8 @@ function hasDraft({ entry, draft, draftPhotos }: TodayJournal) {
 }
 
 export function useToday() {
+  const { loadEntry, loadPastEntries, saveEntry, deleteEntry } =
+    useJournalEntry();
   const isFocused = useIsFocused();
   const today = useTodayDate();
   const [journal, setJournal] = useState<TodayJournal>({
@@ -109,7 +108,7 @@ export function useToday() {
     return () => {
       active = false;
     };
-  }, [targetDate, isFocused, retry]);
+  }, [targetDate, isFocused, retry, loadEntry]);
 
   useEffect(() => {
     if (historyVersion === 0) return;
@@ -128,7 +127,7 @@ export function useToday() {
     return () => {
       active = false;
     };
-  }, [date, cycle, limit, historyVersion]);
+  }, [date, cycle, limit, historyVersion, loadPastEntries]);
 
   async function save() {
     if (writing.current) return;
