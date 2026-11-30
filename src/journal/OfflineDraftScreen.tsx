@@ -96,9 +96,13 @@ function DraftEditor({
       {draft ? (
         <JournalComposer
           body={draft.body}
-          photos={emptyPhotos}
-          photosEnabled={false}
-          onChangePhotos={() => {}}
+          photos={draft.photos}
+          onChangePhotos={(photos) => {
+            const next = { ...draft, photos };
+            setDraft(next);
+            drafts.change(date, next);
+            setMessage('');
+          }}
           saving={false}
           message={message}
           saveLabel="초안 저장"

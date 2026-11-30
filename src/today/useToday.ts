@@ -190,7 +190,10 @@ export function useToday() {
     }
   }
 
-  async function writeEntry(next: Omit<EntryWithPhotos, 'updatedAt'> | null) {
+  async function writeEntry(
+    next: Omit<EntryWithPhotos, 'updatedAt'> | null,
+    replaceChangedEntry = false,
+  ) {
     if (writing.current) return false;
     writing.current = true;
     setBusy(true);
@@ -202,10 +205,13 @@ export function useToday() {
           : journal.originalVersion;
       if (next) {
         await drafts.flush(date);
+        const saveVersion = replaceChangedEntry
+          ? ((await loadEntry(date))?.updatedAt ?? null)
+          : originalVersion;
         const saved = await saveEntry(date, next.body, {
           photos: next.photos,
-          onlyIfMissing: originalVersion === null,
-          originalVersion: originalVersion ?? undefined,
+          onlyIfMissing: saveVersion === null,
+          originalVersion: saveVersion ?? undefined,
         });
         if (!saved) {
           setJournal((current) =>
@@ -216,6 +222,17 @@ export function useToday() {
                     '저장된 일기가 바뀌었어요. 초안은 기기에 남아 있어요.',
                 }
               : current,
+          );
+          Alert.alert(
+            '저장된 일기가 바뀌었어요',
+            '이 초안의 본문과 사진으로 저장된 일기를 바꿀까요?',
+            [
+              { text: '초안 유지', style: 'cancel' },
+              {
+                text: '이 초안으로 저장',
+                onPress: () => void writeEntry(next, true),
+              },
+            ],
           );
           return false;
         }

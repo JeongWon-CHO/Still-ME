@@ -3,13 +3,12 @@ import { useMemo } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { fromKey } from '../dates';
 import * as device from '../store';
-import { emptyPhotos } from './entryPhotos';
 import {
-  deleteJournalEntry,
-  fetchJournalEntry,
-  fetchJournalRange,
-  saveJournalEntry,
-} from './journalApi';
+  deleteAccountJournal,
+  saveAccountJournal,
+} from './accountJournalWrites';
+import { downloadJournalPhoto } from './journalPhotoStorage';
+import { fetchJournalEntry, fetchJournalRange } from './journalApi';
 
 const deviceJournal = {
   loadEntry: device.loadEntry,
@@ -25,24 +24,11 @@ export function useJournalEntry() {
   const userId = session?.user.id;
   const client = useQueryClient();
   const { mutateAsync: save } = useMutation({
-    mutationFn: ({
-      userId,
-      date,
-      body,
-      onlyIfMissing,
-      originalVersion,
-    }: {
-      userId: string;
-      date: string;
-      body: string;
-      onlyIfMissing: boolean;
-      originalVersion?: string;
-    }) => saveJournalEntry(userId, date, body, onlyIfMissing, originalVersion),
+    mutationFn: saveAccountJournal,
     networkMode: 'always',
   });
   const { mutateAsync: remove } = useMutation({
-    mutationFn: ({ userId, date }: { userId: string; date: string }) =>
-      deleteJournalEntry(userId, date),
+    mutationFn: deleteAccountJournal,
     networkMode: 'always',
   });
 
@@ -50,24 +36,30 @@ export function useJournalEntry() {
     if (!userId) return deviceJournal;
     const key = ['journal-entry', userId];
     const queryOptions = { networkMode: 'always', retry: false } as const;
-    return {
-      async loadEntry(date) {
-        const row = await client.fetchQuery({
-          ...queryOptions,
-          queryKey: [...key, date],
-          queryFn: ({ signal }) => fetchJournalEntry(userId, date, signal),
-        });
-        return (
-          row && {
+    const loadEntry = (date: string) => {
+      return client.fetchQuery({
+        ...queryOptions,
+        queryKey: [...key, date],
+        queryFn: async ({ signal }) => {
+          const row = await fetchJournalEntry(userId, date, signal);
+          if (!row) return null;
+          return {
             date,
             body: row.body,
             updatedAt: row.updatedAt,
-            photos: emptyPhotos,
-          }
-        );
-      },
-      async loadEntryPhotos() {
-        return emptyPhotos;
+            photos: await Promise.all(
+              row.photos.map((photo) =>
+                downloadJournalPhoto(userId, date, photo, signal),
+              ),
+            ),
+          };
+        },
+      });
+    };
+    return {
+      loadEntry,
+      async loadEntryPhotos(date) {
+        return (await loadEntry(date))?.photos ?? [];
       },
       loadEntriesInRange(start, end) {
         return client.fetchQuery({
@@ -107,9 +99,16 @@ export function useJournalEntry() {
       async saveEntry(
         date,
         body,
-        { onlyIfMissing = false, originalVersion } = {},
+        { onlyIfMissing = false, originalVersion, photos } = {},
       ) {
-        return save({ userId, date, body, onlyIfMissing, originalVersion });
+        return save({
+          userId,
+          date,
+          body,
+          onlyIfMissing,
+          originalVersion,
+          photos,
+        });
       },
       async deleteEntry(date) {
         await remove({ userId, date });

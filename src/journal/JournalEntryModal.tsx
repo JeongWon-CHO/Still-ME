@@ -9,11 +9,11 @@ import {
 } from 'react-native';
 import { dateLabel } from '../dates';
 import type { Entry } from '../store';
-import { useAuth } from '../auth/AuthProvider';
 import { Button, Page, styles, Text } from '../ui';
 import { EntryEditor } from './EntryEditor';
 import type { EntryPhoto } from './entryPhotos';
-import { JournalPhotoGrid, JournalPhotoViewer } from './JournalPhotos';
+import { JournalPhotoPeek } from './JournalPhotoPeek';
+import { JournalPhotoViewer } from './JournalPhotoViewer';
 
 import { useJournalDraft } from './useJournalDraft';
 import { useJournalEntry } from './useJournalEntry';
@@ -25,13 +25,15 @@ type Props = {
 };
 
 export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
-  const { session } = useAuth();
   const { loadEntryPhotos, saveEntry } = useJournalEntry();
   const drafts = useJournalDraft();
   const [photos, setPhotos] = useState<EntryPhoto[]>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [viewing, setViewing] = useState<EntryPhoto>();
+  const [viewing, setViewing] = useState<{
+    photos: EntryPhoto[];
+    index: number;
+  }>();
   const [draft, setDraft] = useState<import('./draftStore').JournalDraft>();
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
@@ -103,7 +105,11 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
       onRequestClose={close}
     >
       {viewing ? (
-        <JournalPhotoViewer photo={viewing} onClose={close} />
+        <JournalPhotoViewer
+          photos={viewing.photos}
+          initialIndex={viewing.index}
+          onClose={close}
+        />
       ) : (
         <KeyboardAvoidingView
           style={styles.safe}
@@ -146,7 +152,6 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
               <EntryEditor
                 body={draft.body}
                 photos={draft.photos}
-                photosEnabled={!session}
                 busy={saving}
                 onChange={(body) => {
                   const next = { ...draft, body };
@@ -174,7 +179,10 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
                 ) : !photos ? (
                   <Text style={styles.muted}>사진을 불러오는 중이에요.</Text>
                 ) : (
-                  <JournalPhotoGrid photos={photos} onOpen={setViewing} />
+                  <JournalPhotoPeek
+                    photos={photos}
+                    onOpen={(index) => setViewing({ photos, index })}
+                  />
                 )}
                 <Text style={styles.body}>{entry.body}</Text>
               </>

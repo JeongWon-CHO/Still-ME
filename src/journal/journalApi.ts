@@ -1,4 +1,11 @@
 import { supabase } from '../auth/supabase';
+import type { StoredEntryPhoto } from './entryPhotos';
+
+type JournalRow = {
+  body: string;
+  updatedAt: string;
+  photos: StoredEntryPhoto[];
+};
 
 function journalTable() {
   if (!supabase) throw new Error('Supabase is not configured');
@@ -8,14 +15,14 @@ function journalTable() {
 export async function fetchJournalEntry(
   userId: string,
   date: string,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
-  const { data, error } = await journalTable()
-    .select('body,updatedAt:updated_at')
+  const query = journalTable()
+    .select('body,updatedAt:updated_at,photos')
     .eq('user_id', userId)
-    .eq('entry_date', date)
-    .abortSignal(signal)
-    .maybeSingle<{ body: string; updatedAt: string }>();
+    .eq('entry_date', date);
+  if (signal) query.abortSignal(signal);
+  const { data, error } = await query.maybeSingle<JournalRow>();
   if (error) throw error;
   return data;
 }
@@ -25,18 +32,19 @@ export async function saveJournalEntry(
   date: string,
   body: string,
   onlyIfMissing: boolean,
-  originalVersion?: string,
+  originalVersion: string | undefined,
+  photos: StoredEntryPhoto[],
 ) {
   const table = journalTable();
   const query =
     originalVersion !== undefined
       ? table
-          .update({ body })
+          .update({ body, photos })
           .eq('user_id', userId)
           .eq('entry_date', date)
           .eq('updated_at', originalVersion)
       : table.upsert(
-          { user_id: userId, entry_date: date, body },
+          { user_id: userId, entry_date: date, body, photos },
           { onConflict: 'user_id,entry_date', ignoreDuplicates: onlyIfMissing },
         );
   const { data, error } = await query
@@ -46,12 +54,20 @@ export async function saveJournalEntry(
   return data?.updatedAt ?? null;
 }
 
-export async function deleteJournalEntry(userId: string, date: string) {
-  const { error } = await journalTable()
+export async function deleteJournalEntry(
+  userId: string,
+  date: string,
+  version: string,
+) {
+  const { data, error } = await journalTable()
     .delete()
     .eq('user_id', userId)
-    .eq('entry_date', date);
+    .eq('entry_date', date)
+    .eq('updated_at', version)
+    .select('entry_date')
+    .maybeSingle();
   if (error) throw error;
+  return data !== null;
 }
 
 export async function fetchJournalRange(
