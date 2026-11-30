@@ -6,7 +6,7 @@ export function AppHeader() {
   return (
     <View style={styles.brand}>
       <Image
-        source={require('../assets/still-me-logo-2.png')}
+        source={require('../assets/logo-stillme.png')}
         style={styles.logo}
         resizeMode="contain"
         accessible={false}

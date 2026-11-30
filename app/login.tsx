@@ -90,7 +90,7 @@ export default function Login() {
             <Image
               accessible={false}
               resizeMode="contain"
-              source={require('../assets/still-me-logo-2.png')}
+              source={require('../assets/logo-stillme.png')}
               style={loginStyles.logo}
             />
             <NativeText accessibilityRole="header" style={loginStyles.name}>
