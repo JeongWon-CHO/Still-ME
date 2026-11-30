@@ -35,6 +35,7 @@ type Auth = {
   enterGuest: () => Promise<boolean>;
   signIn: (provider: Provider) => Promise<void>;
   completeGoogle: (code: string, flowId?: string) => Promise<boolean>;
+  reportGoogleFailure: (errorCode: unknown, description: unknown) => void;
   signOut: () => Promise<void>;
 };
 
@@ -57,6 +58,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const googleExchange = useRef<{ code: string; result: Promise<boolean> }>(
     null,
   );
+
+  useEffect(() => {
+    if (!message) return;
+    const timeout = setTimeout(() => setMessage(null), 5000);
+    return () => clearTimeout(timeout);
+  }, [message]);
 
   useEffect(() => {
     let active = true;
@@ -130,6 +137,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await authStorage.setItem(recentKey, provider).catch(() => {});
   }, []);
 
+  const reportGoogleFailure = useCallback(
+    (errorCode: unknown, description: unknown) => {
+      const expired =
+        errorCode === 'flow_state_expired' ||
+        (errorCode === 'bad_oauth_state' &&
+          typeof description === 'string' &&
+          description.includes('expired'));
+      setMessage(
+        expired
+          ? 'Google 로그인 요청이 만료됐어요. 다시 로그인해 주세요.'
+          : 'Google 로그인을 완료하지 못했어요. 다시 시도해 주세요.',
+      );
+    },
+    [],
+  );
+
   const completeGoogle = useCallback(
     (code: string, flowId?: string) => {
       if (!supabase) return Promise.resolve(false);
@@ -148,16 +171,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             throw error ?? new Error('Missing session');
           await rememberSignIn('google');
           return true;
-        } catch {
+        } catch (error) {
           if (guest) await authStorage.setItem(guestKey, '1').catch(() => {});
-          setMessage('Google 로그인을 완료하지 못했어요. 다시 시도해 주세요.');
+          reportGoogleFailure(
+            typeof error === 'object' && error && 'code' in error
+              ? error.code
+              : null,
+            null,
+          );
           return false;
         }
       })();
       googleExchange.current = { code, result };
       return result;
     },
-    [guest, rememberSignIn],
+    [guest, rememberSignIn, reportGoogleFailure],
   );
 
   async function signIn(provider: Provider) {
@@ -189,10 +217,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (
           callback.protocol !== expected.protocol ||
           callback.host !== expected.host ||
-          callback.pathname !== expected.pathname ||
-          !code
+          callback.pathname !== expected.pathname
         ) {
           throw new Error('Invalid OAuth callback');
+        }
+        if (!code) {
+          const fragment = new URLSearchParams(callback.hash.slice(1));
+          reportGoogleFailure(
+            callback.searchParams.get('error_code') ??
+              fragment.get('error_code'),
+            callback.searchParams.get('error_description') ??
+              fragment.get('error_description'),
+          );
+          return;
         }
         await completeGoogle(
           code,
@@ -283,6 +320,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         enterGuest,
         signIn,
         completeGoogle,
+        reportGoogleFailure,
         signOut,
       }}
     >

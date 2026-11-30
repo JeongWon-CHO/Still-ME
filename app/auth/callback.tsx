@@ -5,12 +5,35 @@ import { useAuth } from '../../src/auth/AuthProvider';
 import { color, Page } from '../../src/ui';
 
 export default function AuthCallback() {
-  const { code, sb_flow_id: flowId } = useLocalSearchParams();
-  const { completeGoogle } = useAuth();
+  const {
+    code,
+    sb_flow_id: flowId,
+    error,
+    error_code: errorCode,
+    error_description: errorDescription,
+    '#': hash,
+  } = useLocalSearchParams();
+  const { completeGoogle, reportGoogleFailure } = useAuth();
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (typeof code !== 'string') return;
+    if (typeof code !== 'string') {
+      const fragment = new URLSearchParams(
+        typeof hash === 'string' ? hash : '',
+      );
+      if (
+        error ||
+        errorCode ||
+        fragment.has('error') ||
+        fragment.has('error_code')
+      ) {
+        reportGoogleFailure(
+          errorCode ?? fragment.get('error_code'),
+          errorDescription ?? fragment.get('error_description'),
+        );
+      }
+      return;
+    }
     let active = true;
     void completeGoogle(
       code,
@@ -21,7 +44,16 @@ export default function AuthCallback() {
     return () => {
       active = false;
     };
-  }, [code, completeGoogle, flowId]);
+  }, [
+    code,
+    completeGoogle,
+    error,
+    errorCode,
+    errorDescription,
+    flowId,
+    hash,
+    reportGoogleFailure,
+  ]);
 
   if (typeof code !== 'string' || failed) return <Redirect href="/login" />;
   return (

@@ -1,5 +1,6 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
+import { CircleAlert } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
   Image,
@@ -24,6 +25,9 @@ export default function Login() {
   const [enteringGuest, setEnteringGuest] = useState(false);
   const [navigateGuest, setNavigateGuest] = useState(false);
   const disabled = !auth.configured || auth.pending !== null || enteringGuest;
+  const notice =
+    auth.message ??
+    (!auth.configured ? '로그인 기능이 아직 연결되지 않았어요.' : null);
 
   useEffect(() => {
     if (Platform.OS === 'ios') {
@@ -61,6 +65,25 @@ export default function Login() {
         />
         <View style={loginStyles.photoShade} />
       </View>
+      {notice && (
+        <SafeAreaView
+          edges={['top', 'left', 'right']}
+          pointerEvents="none"
+          style={loginStyles.noticeLayer}
+        >
+          <View style={loginStyles.notice}>
+            <CircleAlert accessible={false} color="#f5d98b" size={21} />
+            <Text
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              lineBreakStrategyIOS="hangul-word"
+              style={loginStyles.noticeText}
+            >
+              {notice}
+            </Text>
+          </View>
+        </SafeAreaView>
+      )}
       <SafeAreaView style={loginStyles.safe}>
         <ScrollView contentContainerStyle={loginStyles.content}>
           <View style={loginStyles.brand}>
@@ -76,8 +99,13 @@ export default function Login() {
           </View>
           <View style={loginStyles.actions}>
             {appleAvailable && (
-              <View style={loginStyles.option}>
+              <View>
                 <AppleAuthentication.AppleAuthenticationButton
+                  accessibilityHint={
+                    auth.recent === 'apple'
+                      ? '이 기기에서 최근 로그인'
+                      : undefined
+                  }
                   accessibilityState={{
                     disabled,
                     busy: auth.pending === 'apple',
@@ -95,14 +123,17 @@ export default function Login() {
                     if (!disabled) void auth.signIn('apple');
                   }}
                 />
-                {auth.recent === 'apple' && (
-                  <Text style={loginStyles.recent}>최근 Apple로 로그인</Text>
-                )}
+                {auth.recent === 'apple' && <RecentLoginChip />}
               </View>
             )}
-            <View style={loginStyles.option}>
+            <View>
               <Pressable
                 accessibilityRole="button"
+                accessibilityHint={
+                  auth.recent === 'google'
+                    ? '이 기기에서 최근 로그인'
+                    : undefined
+                }
                 accessibilityState={{
                   disabled,
                   busy: auth.pending === 'google',
@@ -124,9 +155,7 @@ export default function Login() {
                   Google로 계속하기
                 </NativeText>
               </Pressable>
-              {auth.recent === 'google' && (
-                <Text style={loginStyles.recent}>최근 Google로 로그인</Text>
-              )}
+              {auth.recent === 'google' && <RecentLoginChip />}
             </View>
             <Pressable
               accessibilityRole="button"
@@ -145,16 +174,6 @@ export default function Login() {
                 {auth.guest ? '기기 기록으로 돌아가기' : '로그인 없이 써보기'}
               </Text>
             </Pressable>
-            {auth.pending && (
-              <Text accessibilityLiveRegion="polite" style={loginStyles.note}>
-                로그인 중이에요.
-              </Text>
-            )}
-            {(auth.message || !auth.configured) && (
-              <Text accessibilityRole="alert" style={loginStyles.note}>
-                {auth.message ?? '로그인 기능이 아직 연결되지 않았어요.'}
-              </Text>
-            )}
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -162,9 +181,41 @@ export default function Login() {
   );
 }
 
+function RecentLoginChip() {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={loginStyles.recentChip}
+    >
+      <Text style={loginStyles.recentLabel}>최근</Text>
+    </View>
+  );
+}
+
 const loginStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#151310' },
   safe: { flex: 1 },
+  noticeLayer: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 1,
+    alignItems: 'center',
+    paddingTop: 12,
+    paddingHorizontal: 20,
+  },
+  notice: {
+    width: '100%',
+    maxWidth: 416,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: 14,
+    backgroundColor: 'rgba(44, 42, 39, 0.95)',
+  },
+  noticeText: { flex: 1, color: color.white, fontSize: 14, fontWeight: '500' },
   content: {
     flexGrow: 1,
     alignItems: 'center',
@@ -198,7 +249,6 @@ const loginStyles = StyleSheet.create({
     paddingHorizontal: 28,
     gap: 10,
   },
-  option: { gap: 6 },
   google: {
     minHeight: providerButtonHeight,
     flexDirection: 'row',
@@ -219,7 +269,16 @@ const loginStyles = StyleSheet.create({
   },
   apple: { width: '100%', height: providerButtonHeight },
   dimmed: { opacity: 0.5 },
-  recent: { color: secondaryText, fontSize: 12, textAlign: 'center' },
+  recentChip: {
+    position: 'absolute',
+    top: -6,
+    end: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+    backgroundColor: '#f5d98b',
+  },
+  recentLabel: { color: '#473612', fontSize: 11, fontWeight: '600' },
   guest: {
     alignSelf: 'center',
     minHeight: 48,
@@ -228,5 +287,4 @@ const loginStyles = StyleSheet.create({
     paddingVertical: 10,
   },
   guestLabel: { color: secondaryText, fontSize: 14, textAlign: 'center' },
-  note: { color: secondaryText, fontSize: 14, textAlign: 'center' },
 });
