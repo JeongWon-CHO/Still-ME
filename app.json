@@ -5,15 +5,23 @@
     "scheme": "stillme",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "ios": { "bundleIdentifier": "com.stillme.diary" },
+    "ios": {
+      "bundleIdentifier": "com.ahinarium.stillme",
+      "usesAppleSignIn": true
+    },
     "android": {
-      "package": "com.stillme.diary",
+      "package": "com.ahinarium.stillme",
       "allowBackup": false,
       "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"]
     },
     "plugins": [
       "expo-router",
-      ["expo-sqlite", { "useSQLCipher": true }],
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
       "expo-secure-store",
       "expo-notifications",
       [
@@ -24,7 +32,9 @@
           "microphonePermission": false
         }
       ],
-      "./plugins/with-diary-backup-exclusion"
+      "./plugins/with-diary-backup-exclusion",
+      "expo-web-browser",
+      "expo-apple-authentication"
     ]
   }
 }

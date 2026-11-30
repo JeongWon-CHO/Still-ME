@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
-import { Dialog } from '../src/Dialog';
-import type { EntryPhoto } from '../src/journal/entryPhotos';
-import { JournalEntryModal } from '../src/journal/JournalEntryModal';
+import { Dialog } from '../../src/Dialog';
+import type { EntryPhoto } from '../../src/journal/entryPhotos';
+import { JournalEntryModal } from '../../src/journal/JournalEntryModal';
 import {
   JournalPhotoGrid,
   JournalPhotoViewer,
-} from '../src/journal/JournalPhotos';
-import { RecordCardHeader } from '../src/RecordCardHeader';
-import type { Entry } from '../src/store';
-import { JournalComposer } from '../src/today/JournalComposer';
-import { JournalHistory } from '../src/today/JournalHistory';
-import { TodayHeader } from '../src/today/TodayHeader';
-import { useToday } from '../src/today/useToday';
-import { Button, Page, styles, Text } from '../src/ui';
+} from '../../src/journal/JournalPhotos';
+import { RecordCardHeader } from '../../src/RecordCardHeader';
+import type { Entry } from '../../src/store';
+import { JournalComposer } from '../../src/today/JournalComposer';
+import { JournalHistory } from '../../src/today/JournalHistory';
+import { TodayHeader } from '../../src/today/TodayHeader';
+import { useToday } from '../../src/today/useToday';
+import { Button, Page, styles, Text } from '../../src/ui';
 
 export default function Today() {
   const today = useToday();

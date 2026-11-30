@@ -15,13 +15,18 @@ import {
   offsetDay,
   reviewEnd,
   reviewPeriod,
-} from '../src/dates';
-import { Dialog } from '../src/Dialog';
-import { RecordCardHeader } from '../src/RecordCardHeader';
-import { reviewTitle, reviewTitles } from '../src/review/labels';
-import { ReviewHome } from '../src/review/ReviewHome';
-import { Entry, getDatabase, loadEntriesInRange, Review } from '../src/store';
-import { Button, color, Page, styles, Text, TextInput } from '../src/ui';
+} from '../../src/dates';
+import { Dialog } from '../../src/Dialog';
+import { RecordCardHeader } from '../../src/RecordCardHeader';
+import { reviewTitle, reviewTitles } from '../../src/review/labels';
+import { ReviewHome } from '../../src/review/ReviewHome';
+import {
+  Entry,
+  getDatabase,
+  loadEntriesInRange,
+  Review,
+} from '../../src/store';
+import { Button, color, Page, styles, Text, TextInput } from '../../src/ui';
 
 const monthly = [
   '이번 달을 한 문장으로 표현한다면?',

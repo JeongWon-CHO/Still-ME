@@ -1,16 +1,16 @@
 import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppHeader } from '../src/AppHeader';
-import { dateLabel, dayKey, fromKey } from '../src/dates';
-import { Dialog } from '../src/Dialog';
-import { EntryEditor } from '../src/journal/EntryEditor';
-import { JournalCalendar } from '../src/journal/JournalCalendar';
-import { JournalEntryModal } from '../src/journal/JournalEntryModal';
-import { JournalWriteSheet } from '../src/journal/JournalWriteSheet';
-import { useJournal } from '../src/journal/useJournal';
-import { RecordCardHeader } from '../src/RecordCardHeader';
-import { Button, styles, Text, useTabContentBottomPadding } from '../src/ui';
+import { AppHeader } from '../../src/AppHeader';
+import { dateLabel, dayKey, fromKey } from '../../src/dates';
+import { Dialog } from '../../src/Dialog';
+import { EntryEditor } from '../../src/journal/EntryEditor';
+import { JournalCalendar } from '../../src/journal/JournalCalendar';
+import { JournalEntryModal } from '../../src/journal/JournalEntryModal';
+import { JournalWriteSheet } from '../../src/journal/JournalWriteSheet';
+import { useJournal } from '../../src/journal/useJournal';
+import { RecordCardHeader } from '../../src/RecordCardHeader';
+import { Button, styles, Text, useTabContentBottomPadding } from '../../src/ui';
 
 export default function Journal() {
   const paddingBottom = useTabContentBottomPadding();

@@ -1,12 +1,12 @@
 import Constants from 'expo-constants';
-import { Image, StyleSheet, View } from 'react-native';
-import { color, Text } from './ui';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { color } from './ui';
 
 export function AppHeader() {
   return (
     <View style={styles.brand}>
       <Image
-        source={require('../assets/still-me-logo.png')}
+        source={require('../assets/still-me-logo-2.png')}
         style={styles.logo}
         resizeMode="contain"
         accessible={false}
@@ -19,14 +19,13 @@ export function AppHeader() {
 }
 
 const styles = StyleSheet.create({
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 1 },
-  // Align the visible logo to the content edge despite the PNG's transparent inset.
-  logo: { width: 44, height: 44, marginStart: -11.5 },
+  brand: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 6 },
+  logo: { width: 30, height: 30 },
   appName: {
     flexShrink: 1,
     color: color.ink,
-    fontSize: 20,
-    fontWeight: '600',
-    letterSpacing: -0.5,
+    fontFamily: 'Makgeolli',
+    fontSize: 24,
+    transform: [{ translateY: -1.5 }],
   },
 });
