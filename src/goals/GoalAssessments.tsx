@@ -1,4 +1,4 @@
-import { Target } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Target } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -12,12 +12,22 @@ import {
   GOAL_COUNT_DIGITS,
   goalCountResult,
   goalCriterionLabel,
+  goalOutcome,
+  PARTIAL_MAX,
+  PARTIAL_MIN,
   PERCENT_STEP,
-  snapPercent,
+  snapPartialPercent,
   type GoalAssessment,
+  type GoalOutcome,
 } from './rules';
 
 const THUMB_RADIUS = 9;
+const outcomeLabels: Record<GoalOutcome, string> = {
+  achieved: '달성',
+  partial: '일부 달성',
+  missed: '미달성',
+};
+const partialRange = PARTIAL_MAX - PARTIAL_MIN;
 
 function PercentSlider({
   goal,
@@ -31,9 +41,15 @@ function PercentSlider({
   const [width, setWidth] = useState(0);
   const usable = Math.max(width - THUMB_RADIUS * 2, 0);
   const { percent } = goal;
+  const position =
+    percent === null ? 50 : ((percent - PARTIAL_MIN) / partialRange) * 100;
   const update = (x: number) => {
     if (usable > 0 && !disabled) {
-      onChange(snapPercent(((x - THUMB_RADIUS) / usable) * 100));
+      onChange(
+        snapPartialPercent(
+          PARTIAL_MIN + ((x - THUMB_RADIUS) / usable) * partialRange,
+        ),
+      );
     }
   };
   const pan = usePanGesture({
@@ -63,8 +79,17 @@ function PercentSlider({
           accessibilityState={{ disabled }}
           accessibilityValue={
             percent === null
-              ? { min: 0, max: 100, text: '아직 입력하지 않은 달성률' }
-              : { min: 0, max: 100, now: percent, text: `${percent}%` }
+              ? {
+                  min: PARTIAL_MIN,
+                  max: PARTIAL_MAX,
+                  text: '아직 입력하지 않은 달성률',
+                }
+              : {
+                  min: PARTIAL_MIN,
+                  max: PARTIAL_MAX,
+                  now: percent,
+                  text: `${percent}%`,
+                }
           }
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={({ nativeEvent }) => {
@@ -73,19 +98,19 @@ function PercentSlider({
               nativeEvent.actionName === 'increment'
                 ? PERCENT_STEP
                 : -PERCENT_STEP;
-            onChange(snapPercent((percent ?? 0) + step));
+            onChange(snapPartialPercent((percent ?? 50) + step));
           }}
           onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
           style={sliderStyles.target}
         >
           <View pointerEvents="none" style={sliderStyles.track}>
             {percent !== null && (
-              <View style={[sliderStyles.fill, { width: `${percent}%` }]} />
+              <View style={[sliderStyles.fill, { width: `${position}%` }]} />
             )}
             <View
               style={[
                 sliderStyles.thumb,
-                { left: `${percent ?? 50}%` },
+                { left: `${position}%` },
                 percent === null && sliderStyles.emptyThumb,
               ]}
             />
@@ -93,13 +118,13 @@ function PercentSlider({
         </View>
       </GestureDetector>
       <View style={styles.row} accessible={false}>
-        <Text style={styles.muted}>0%</Text>
+        <Text style={styles.muted}>{PARTIAL_MIN}%</Text>
         {percent !== null && (
           <Text accessible={false} style={sliderStyles.value}>
             {percent}%
           </Text>
         )}
-        <Text style={styles.muted}>100%</Text>
+        <Text style={styles.muted}>{PARTIAL_MAX}%</Text>
       </View>
     </View>
   );
@@ -119,7 +144,7 @@ export function GoalAssessments({
     change: Partial<
       Pick<
         GoalAssessment,
-        'percent' | 'actualCount' | 'note' | 'needsReassessment'
+        'percent' | 'actualCount' | 'note' | 'needsReassessment' | 'outcome'
       >
     >,
   ) => void;
@@ -160,42 +185,67 @@ function Assessment({
 }) {
   const [showOriginal, setShowOriginal] = useState(false);
   const { criterion, percent, actualCount } = goal;
+  const outcome = goalOutcome(goal);
+  const outcomes: GoalOutcome[] =
+    criterion?.kind === 'once'
+      ? ['achieved', 'missed']
+      : ['achieved', 'partial', 'missed'];
+  const labels =
+    criterion?.kind === 'once'
+      ? { ...outcomeLabels, achieved: '해냈어요', missed: '아직 못 했어요' }
+      : outcomeLabels;
+  const hasOriginal = goal.title !== goal.originalTitle;
   const result =
-    percent === null
-      ? undefined
-      : criterion?.kind === 'once'
-        ? percent === 100
-          ? '해냈어요'
-          : '아직 못 했어요'
-        : criterion?.kind === 'count' && actualCount != null
-          ? `${actualCount}${criterion.unit} · ${percent}%`
-          : `${percent}%`;
+    criterion?.kind === 'count'
+      ? percent !== null && actualCount != null
+        ? `${actualCount}${criterion.unit} · ${percent}%`
+        : undefined
+      : outcome &&
+        (outcome === 'partial' && percent !== null
+          ? `${labels[outcome]} · ${percent}%`
+          : labels[outcome]);
+
+  function selectOutcome(choice: GoalOutcome) {
+    const next = outcome === choice ? undefined : choice;
+    onChange(goal.id, {
+      outcome: next,
+      percent: next === 'achieved' ? 100 : next === 'missed' ? 0 : null,
+      needsReassessment: false,
+    });
+  }
+
   return (
     <View style={styles.card}>
       <View style={sliderStyles.goalHeading}>
         <Target size={18} color={color.ink} accessible={false} />
         <Text style={sliderStyles.goalTitle}>{goal.title}</Text>
       </View>
-      {criterion && (
-        <Text style={styles.muted}>{goalCriterionLabel(criterion)}</Text>
-      )}
-      {goal.dropped && <Text style={styles.muted}>내려놓음</Text>}
-      {goal.title !== goal.originalTitle && (
-        <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showOriginal }}
-            onPress={() => setShowOriginal((value) => !value)}
-            style={sliderStyles.originalButton}
-          >
-            <Text style={styles.muted}>
-              처음 적은 목표 {showOriginal ? '접기' : '보기'}
-            </Text>
-          </Pressable>
-          {showOriginal && (
-            <Text style={styles.muted}>{goal.originalTitle}</Text>
+      {(criterion || goal.dropped || hasOriginal) && (
+        <View style={sliderStyles.metadata}>
+          {criterion && (
+            <Text style={styles.muted}>{goalCriterionLabel(criterion)}</Text>
           )}
-        </>
+          {goal.dropped && <Text style={styles.muted}>내려놓음</Text>}
+          {hasOriginal && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="초기 목표"
+              accessibilityState={{ expanded: showOriginal }}
+              onPress={() => setShowOriginal((value) => !value)}
+              style={sliderStyles.originalButton}
+            >
+              <Text style={styles.muted}>초기 목표</Text>
+              {showOriginal ? (
+                <ChevronUp size={14} color={color.muted} accessible={false} />
+              ) : (
+                <ChevronDown size={14} color={color.muted} accessible={false} />
+              )}
+            </Pressable>
+          )}
+        </View>
+      )}
+      {showOriginal && (
+        <Text style={sliderStyles.originalText}>{goal.originalTitle}</Text>
       )}
       {reading ? (
         <>
@@ -209,30 +259,7 @@ function Assessment({
               목표가 바뀌었어요. 달성 결과를 다시 기록해 주세요.
             </Text>
           )}
-          {criterion?.kind === 'once' ? (
-            <View style={sliderStyles.choices}>
-              {(
-                [
-                  ['해냈어요', 100],
-                  ['아직 못 했어요', 0],
-                ] as const
-              ).map(([label, value]) => (
-                <Button
-                  key={value}
-                  label={label}
-                  disabled={busy}
-                  selected={percent === value}
-                  primary={percent === value}
-                  onPress={() =>
-                    onChange(goal.id, {
-                      percent: percent === value ? null : value,
-                      needsReassessment: false,
-                    })
-                  }
-                />
-              ))}
-            </View>
-          ) : criterion?.kind === 'count' ? (
+          {criterion?.kind === 'count' ? (
             <View style={sliderStyles.choices}>
               <TextInput
                 accessibilityLabel={`${goal.title} 실제 횟수`}
@@ -263,13 +290,27 @@ function Assessment({
                   이 기준을 얼마나 꾸준히 지켰나요?
                 </Text>
               )}
-              <PercentSlider
-                goal={goal}
-                disabled={busy}
-                onChange={(percent) =>
-                  onChange(goal.id, { percent, needsReassessment: false })
-                }
-              />
+              <View style={sliderStyles.choices}>
+                {outcomes.map((choice) => (
+                  <Button
+                    key={choice}
+                    label={labels[choice]}
+                    disabled={busy}
+                    selected={outcome === choice}
+                    primary={outcome === choice}
+                    onPress={() => selectOutcome(choice)}
+                  />
+                ))}
+              </View>
+              {outcome === 'partial' && (
+                <PercentSlider
+                  goal={goal}
+                  disabled={busy}
+                  onChange={(percent) =>
+                    onChange(goal.id, { percent, needsReassessment: false })
+                  }
+                />
+              )}
             </>
           )}
           <View style={sliderStyles.noteField}>
@@ -330,10 +371,23 @@ const sliderStyles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: color.muted,
   },
+  metadata: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 12,
+  },
   originalButton: {
-    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     minHeight: 44,
-    justifyContent: 'center',
+  },
+  originalText: {
+    ...styles.muted,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: color.line,
   },
   noteField: { gap: 6, marginTop: 6 },
   note: {

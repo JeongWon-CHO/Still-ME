@@ -11,15 +11,20 @@ export type Goal = {
   criterion?: GoalCriterion;
 };
 
+export type GoalOutcome = 'achieved' | 'partial' | 'missed';
+
 export type GoalAssessment = Goal & {
   percent: number | null;
   note: string;
   needsReassessment: boolean;
   actualCount?: number | null;
+  outcome?: GoalOutcome;
 };
 
 export const GOAL_TITLE_LIMIT = 80;
 export const PERCENT_STEP = 5;
+export const PARTIAL_MIN = PERCENT_STEP;
+export const PARTIAL_MAX = 100 - PERCENT_STEP;
 export const GOAL_COUNT_DIGITS = 6;
 
 export function sameGoalCriterion(a?: GoalCriterion, b?: GoalCriterion) {
@@ -65,11 +70,18 @@ export function goalSeason(today: Date) {
   };
 }
 
-export function snapPercent(value: number) {
+export function snapPartialPercent(value: number) {
   return Math.max(
-    0,
-    Math.min(100, Math.round(value / PERCENT_STEP) * PERCENT_STEP),
+    PARTIAL_MIN,
+    Math.min(PARTIAL_MAX, Math.round(value / PERCENT_STEP) * PERCENT_STEP),
   );
+}
+
+export function goalOutcome({ outcome, percent }: GoalAssessment) {
+  if (outcome || percent === null) return outcome;
+  if (percent === 100) return 'achieved';
+  if (percent === 0) return 'missed';
+  return 'partial';
 }
 
 export function restoreGoalAssessments(
@@ -87,10 +99,12 @@ export function restoreGoalAssessments(
       ...goal,
       percent: changed ? null : (previous?.percent ?? null),
       actualCount: changed ? null : (previous?.actualCount ?? null),
+      outcome: changed ? undefined : previous?.outcome,
       note: previous?.note ?? '',
       needsReassessment:
         (previous?.needsReassessment ?? false) ||
-        (changed && previous.percent !== null),
+        (changed &&
+          (previous.percent !== null || previous.outcome !== undefined)),
     };
   });
 }
