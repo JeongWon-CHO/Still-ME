@@ -41,9 +41,11 @@ export async function requireRecordConnection(userId?: string) {
 export function RecordConnection({
   children,
   onBack,
+  topInset = true,
 }: {
   children: ReactNode;
   onBack?: () => void;
+  topInset?: boolean;
 }) {
   const { session } = useAuth();
   const userId = session?.user.id;
@@ -107,7 +109,7 @@ export function RecordConnection({
         </View>
       )}
       {!online && (
-        <Page modal={Boolean(onBack)}>
+        <Page modal={Boolean(onBack)} topInset={topInset}>
           {onBack && <Button label="뒤로" onPress={onBack} />}
           {status === 'checking' ? (
             <ActivityIndicator

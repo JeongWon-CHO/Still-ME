@@ -18,6 +18,8 @@ import {
   View,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppHeader } from '../../src/AppHeader';
 import { useAuth } from '../../src/auth/AuthProvider';
 import {
   Cycle,
@@ -76,14 +78,6 @@ const groups: Record<number, string> = {
 };
 
 export default function Reviews() {
-  return (
-    <RecordConnection>
-      <ReviewContent />
-    </RecordConnection>
-  );
-}
-
-function ReviewContent() {
   const todayKey = useTodayDate();
   const today = useMemo(() => fromKey(todayKey), [todayKey]);
   const [selection, setSelection] = useState<{
@@ -110,28 +104,43 @@ function ReviewContent() {
 
   return (
     <View style={styles.safe}>
-      <View
-        style={styles.safe}
-        pointerEvents={selection ? 'none' : 'auto'}
-        accessibilityElementsHidden={Boolean(selection)}
-        importantForAccessibility={selection ? 'no-hide-descendants' : 'auto'}
-      >
-        <ReviewHome
-          today={today}
-          visible={!selection}
-          onOpen={(cycle, period) => void open(cycle, period)}
-        />
-      </View>
-      {selection && (
-        <GestureHandlerRootView style={StyleSheet.absoluteFill}>
-          <ReviewDetail
-            cycle={selection.cycle}
-            archivedPeriod={selection.period}
-            today={selection.openedOn}
-            onClose={close}
-          />
-        </GestureHandlerRootView>
+      {!selection && (
+        <SafeAreaView edges={['top', 'left', 'right']}>
+          <View
+            style={[styles.content, styles.tabContent, reviewStyles.homeHeader]}
+          >
+            <AppHeader />
+          </View>
+        </SafeAreaView>
       )}
+      <RecordConnection topInset={Boolean(selection)}>
+        <View style={styles.safe}>
+          <View
+            style={styles.safe}
+            pointerEvents={selection ? 'none' : 'auto'}
+            accessibilityElementsHidden={Boolean(selection)}
+            importantForAccessibility={
+              selection ? 'no-hide-descendants' : 'auto'
+            }
+          >
+            <ReviewHome
+              today={today}
+              visible={!selection}
+              onOpen={(cycle, period) => void open(cycle, period)}
+            />
+          </View>
+          {selection && (
+            <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+              <ReviewDetail
+                cycle={selection.cycle}
+                archivedPeriod={selection.period}
+                today={selection.openedOn}
+                onClose={close}
+              />
+            </GestureHandlerRootView>
+          )}
+        </View>
+      </RecordConnection>
     </View>
   );
 }
@@ -689,6 +698,7 @@ function ReviewDetail({
 }
 
 const reviewStyles = StyleSheet.create({
+  homeHeader: { paddingBottom: 12 },
   detailHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   back: {
     marginLeft: -18,

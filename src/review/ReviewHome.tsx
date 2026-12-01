@@ -3,7 +3,6 @@ import { ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppHeader } from '../AppHeader';
 import { Cycle, reviewEnd, reviewPeriod } from '../dates';
 import { GoalShortcut } from '../goals/GoalShortcut';
 import { goalSeason } from '../goals/rules';
@@ -86,7 +85,7 @@ export function ReviewHome({ today, visible, onOpen }: Props) {
   }, [focused, visible, attempt]);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.safe} edges={['left', 'right']}>
       <FlatList
         data={archive}
         keyExtractor={({ cycle, period }) => cycle + ':' + period}
@@ -97,7 +96,6 @@ export function ReviewHome({ today, visible, onOpen }: Props) {
         ]}
         ListHeaderComponent={
           <View style={homeStyles.header}>
-            <AppHeader />
             <View style={homeStyles.shortcuts}>
               {goalSeason(today).inReview && <GoalShortcut today={today} />}
               {(Object.keys(reviewTitles) as Cycle[])

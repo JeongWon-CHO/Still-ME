@@ -179,7 +179,7 @@ function Goals({
               setPastYear(undefined);
             } else onBack();
           }}
-          style={goalStyles.icon}
+          style={[goalStyles.icon, goalStyles.back]}
         >
           <ChevronLeft color={color.ink} size={22} />
         </Pressable>
@@ -474,7 +474,13 @@ function CheckInSummary({
 }
 
 const goalStyles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: -10,
+  },
+  back: { marginLeft: -18 },
   screenTitle: { ...styles.muted, color: color.ink, fontWeight: '500' },
   hero: { gap: 14 },
   headline: {
