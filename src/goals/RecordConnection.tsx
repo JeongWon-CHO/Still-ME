@@ -9,6 +9,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
 } from 'react';
@@ -53,48 +54,54 @@ export function RecordConnection({
     'checking',
   );
   const [opened, setOpened] = useState(false);
+  const refreshOnFocus = useRef<() => void>(undefined);
   const retry = useRef<() => void>(undefined);
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    let revision = 0;
+    function refresh() {
+      const current = ++revision;
+      void requireRecordConnection(userId).then(
+        () => {
+          if (!active || current !== revision) return;
+          setStatus('online');
+          setOpened(true);
+        },
+        () => {
+          if (active && current === revision) setStatus('offline');
+        },
+      );
+    }
+    refreshOnFocus.current = refresh;
+    retry.current = () => {
+      setStatus('checking');
+      refresh();
+    };
+    const network = addNetworkStateListener((state) => {
+      if (isOnline(state)) {
+        refresh();
+      } else {
+        revision += 1;
+        setStatus('offline');
+      }
+    });
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      active = false;
+      refreshOnFocus.current = undefined;
+      retry.current = undefined;
+      network.remove();
+      app.remove();
+    };
+  }, [userId]);
 
   useFocusEffect(
     useCallback(() => {
-      if (!userId) return;
-      let active = true;
-      let revision = 0;
-      function refresh() {
-        const current = ++revision;
-        void requireRecordConnection(userId).then(
-          () => {
-            if (!active || current !== revision) return;
-            setStatus('online');
-            setOpened(true);
-          },
-          () => {
-            if (active && current === revision) setStatus('offline');
-          },
-        );
-      }
-      retry.current = () => {
-        setStatus('checking');
-        refresh();
-      };
-      const network = addNetworkStateListener((state) => {
-        if (isOnline(state)) {
-          refresh();
-        } else {
-          revision += 1;
-          setStatus('offline');
-        }
-      });
-      const app = AppState.addEventListener('change', (state) => {
-        if (state === 'active') refresh();
-      });
-      retry.current();
-      return () => {
-        active = false;
-        retry.current = undefined;
-        network.remove();
-        app.remove();
-      };
+      if (userId) refreshOnFocus.current?.();
     }, [userId]),
   );
 

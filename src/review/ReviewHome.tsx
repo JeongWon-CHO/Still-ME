@@ -5,6 +5,7 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Cycle, reviewEnd, reviewPeriod } from '../dates';
 import { GoalShortcut } from '../goals/GoalShortcut';
+import { useRecordOnline } from '../goals/RecordConnection';
 import { goalSeason } from '../goals/rules';
 import { loadCompletedReviews } from '../store';
 import { Button, color, styles, Text, useTabContentBottomPadding } from '../ui';
@@ -55,8 +56,9 @@ export function ReviewHome({ today, visible, onOpen }: Props) {
   const paddingBottom = useTabContentBottomPadding();
 
   const focused = useIsFocused();
+  const online = useRecordOnline();
   useEffect(() => {
-    if (!focused || !visible) return;
+    if (!focused || !visible || !online) return;
     let active = true;
     void loadCompletedReviews()
       .then((reviews) => {
@@ -82,7 +84,7 @@ export function ReviewHome({ today, visible, onOpen }: Props) {
     return () => {
       active = false;
     };
-  }, [focused, visible, attempt]);
+  }, [focused, visible, online, attempt]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['left', 'right']}>
