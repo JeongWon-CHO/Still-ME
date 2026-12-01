@@ -177,7 +177,11 @@ export function Button({
       })}
     >
       <Text
-        style={{ color: primary ? color.white : color.ink, fontWeight: '500' }}
+        style={{
+          color: primary ? color.white : color.ink,
+          fontSize: primary && fullWidth && selected === undefined ? 16 : 14,
+          fontWeight: '500',
+        }}
       >
         {label}
       </Text>
