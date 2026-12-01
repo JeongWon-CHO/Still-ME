@@ -8,7 +8,14 @@ import {
   View,
 } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
-import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
+import Svg, {
+  Circle,
+  Defs,
+  G,
+  Mask,
+  RadialGradient,
+  Stop,
+} from 'react-native-svg';
 
 const orbRadius = 40;
 
@@ -17,6 +24,20 @@ const spots = [
   { left: 66, top: 54, size: 192, tint: '#EDABDD' },
   { left: 128, top: 4, size: 174, tint: '#86CFD3' },
 ];
+
+function OrbEdge() {
+  return (
+    <>
+      <RadialGradient id="edge-fade">
+        <Stop offset="0.975" stopColor="#FFFFFF" />
+        <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
+      </RadialGradient>
+      <Mask id="orb-edge" maskType="alpha">
+        <Circle cx="50" cy="50" r={orbRadius} fill="url(#edge-fade)" />
+      </Mask>
+    </>
+  );
+}
 
 export function GoalGlow({
   count,
@@ -79,7 +100,16 @@ export function GoalGlow({
             ]}
           >
             <Svg width="100%" height="100%" viewBox="0 0 100 100">
-              <Circle cx="50" cy="50" r={orbRadius} fill="#F3ECFB" />
+              <Defs>
+                <OrbEdge />
+              </Defs>
+              <Circle
+                cx="50"
+                cy="50"
+                r={orbRadius}
+                fill="#F3ECFB"
+                mask="url(#orb-edge)"
+              />
             </Svg>
             <Animated.View
               style={[
@@ -101,6 +131,7 @@ export function GoalGlow({
             >
               <Svg width="100%" height="100%" viewBox="0 0 100 100">
                 <Defs>
+                  <OrbEdge />
                   <RadialGradient id="iris" cx="72%" cy="38%" r="68%">
                     <Stop offset="0" stopColor={spot.tint} stopOpacity={0.96} />
                     <Stop
@@ -120,8 +151,10 @@ export function GoalGlow({
                     <Stop offset="1" stopColor="#CFC2F7" stopOpacity={0} />
                   </RadialGradient>
                 </Defs>
-                <Circle cx="50" cy="50" r={orbRadius} fill="url(#iris)" />
-                <Circle cx="50" cy="50" r={orbRadius} fill="url(#violet)" />
+                <G mask="url(#orb-edge)">
+                  <Circle cx="50" cy="50" r={orbRadius} fill="url(#iris)" />
+                  <Circle cx="50" cy="50" r={orbRadius} fill="url(#violet)" />
+                </G>
               </Svg>
             </Animated.View>
             <Svg
@@ -131,6 +164,7 @@ export function GoalGlow({
               style={StyleSheet.absoluteFill}
             >
               <Defs>
+                <OrbEdge />
                 <RadialGradient id="peach" cx="49%" cy="61%" r="53%">
                   <Stop offset="0" stopColor="#FFF5E9" stopOpacity={0.96} />
                   <Stop offset="0.41" stopColor="#FACBE3" stopOpacity={0.72} />
@@ -142,8 +176,10 @@ export function GoalGlow({
                   <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
                 </RadialGradient>
               </Defs>
-              <Circle cx="50" cy="50" r={orbRadius} fill="url(#peach)" />
-              <Circle cx="50" cy="50" r={orbRadius} fill="url(#sheen)" />
+              <G mask="url(#orb-edge)">
+                <Circle cx="50" cy="50" r={orbRadius} fill="url(#peach)" />
+                <Circle cx="50" cy="50" r={orbRadius} fill="url(#sheen)" />
+              </G>
             </Svg>
           </View>
         );
