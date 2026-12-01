@@ -77,6 +77,27 @@ async function openDiary() {
         `);
       });
     }
+    if (user_version < 7) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(`
+          CREATE TABLE IF NOT EXISTS yearly_goals (
+            owner TEXT NOT NULL,
+            year INTEGER NOT NULL,
+            data TEXT NOT NULL,
+            PRIMARY KEY (owner, year)
+          );
+        `);
+        const columns = await db.getAllAsync<{ name: string }>(
+          'PRAGMA table_info(reviews)',
+        );
+        if (!columns.some(({ name }) => name === 'goal_assessments')) {
+          await db.execAsync(
+            "ALTER TABLE reviews ADD COLUMN goal_assessments TEXT NOT NULL DEFAULT '{}'",
+          );
+        }
+        await db.execAsync('PRAGMA user_version = 7;');
+      });
+    }
     return db;
   } catch (error) {
     await db.closeAsync();

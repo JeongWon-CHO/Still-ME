@@ -5,6 +5,8 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../AppHeader';
 import { Cycle, reviewEnd, reviewPeriod } from '../dates';
+import { GoalShortcut } from '../goals/GoalShortcut';
+import { goalSeason } from '../goals/rules';
 import { loadCompletedReviews } from '../store';
 import { Button, color, styles, Text, useTabContentBottomPadding } from '../ui';
 import { reviewTitle, reviewTitles } from './labels';
@@ -97,38 +99,48 @@ export function ReviewHome({ today, visible, onOpen }: Props) {
           <View style={homeStyles.header}>
             <AppHeader />
             <View style={homeStyles.shortcuts}>
+              {goalSeason(today).inReview && <GoalShortcut today={today} />}
               {(Object.keys(reviewTitles) as Cycle[])
                 .filter((cycle) => reviewPeriod(today, cycle).available)
-                .map((cycle) => (
-                  <Pressable
-                    key={cycle}
-                    accessibilityRole="button"
-                    accessibilityLabel={reviewTitles[cycle] + ' 열기'}
-                    onPress={() => onOpen(cycle)}
-                    style={({ pressed }) => [
-                      styles.card,
-                      homeStyles.shortcut,
-                      pressed && homeStyles.pressed,
-                    ]}
-                  >
-                    <View
-                      pointerEvents="none"
-                      accessibilityElementsHidden
-                      importantForAccessibility="no-hide-descendants"
-                      style={homeStyles.art}
+                .map((cycle) => {
+                  const label =
+                    cycle === 'year'
+                      ? `${reviewPeriod(today, cycle).start.slice(0, 4)}년 ${reviewTitles.year}`
+                      : reviewTitles[cycle];
+                  return (
+                    <Pressable
+                      key={cycle}
+                      accessibilityRole="button"
+                      accessibilityLabel={label + ' 열기'}
+                      onPress={() => onOpen(cycle)}
+                      style={({ pressed }) => [
+                        styles.card,
+                        homeStyles.shortcut,
+                        pressed && homeStyles.pressed,
+                      ]}
                     >
-                      <Text allowFontScaling={false} style={homeStyles.artText}>
-                        {reviewArt[cycle]}
-                      </Text>
-                    </View>
-                    <View style={styles.row}>
-                      <Text style={[styles.heading, homeStyles.label]}>
-                        {reviewTitles[cycle]}
-                      </Text>
-                      <ChevronRight color={color.muted} size={18} />
-                    </View>
-                  </Pressable>
-                ))}
+                      <View
+                        pointerEvents="none"
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                        style={homeStyles.art}
+                      >
+                        <Text
+                          allowFontScaling={false}
+                          style={homeStyles.artText}
+                        >
+                          {reviewArt[cycle]}
+                        </Text>
+                      </View>
+                      <View style={styles.row}>
+                        <Text style={[styles.heading, homeStyles.label]}>
+                          {label}
+                        </Text>
+                        <ChevronRight color={color.muted} size={18} />
+                      </View>
+                    </Pressable>
+                  );
+                })}
             </View>
             <Text style={styles.heading} accessibilityRole="header">
               지난 회고

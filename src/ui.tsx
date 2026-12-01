@@ -108,11 +108,15 @@ export function Page({
   children,
   modal = false,
   topInset = true,
+  fill = false,
+  automaticallyAdjustKeyboardInsets = false,
   scrollRef,
 }: {
   children: ReactNode;
   modal?: boolean;
   topInset?: boolean;
+  fill?: boolean;
+  automaticallyAdjustKeyboardInsets?: boolean;
   scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
   const paddingBottom = useTabContentBottomPadding();
@@ -125,10 +129,12 @@ export function Page({
         ref={scrollRef}
         contentContainerStyle={[
           styles.content,
+          fill && { flexGrow: 1 },
           !modal && styles.tabContent,
           !modal && { paddingBottom },
         ]}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets={automaticallyAdjustKeyboardInsets}
       >
         {children}
       </ScrollView>
