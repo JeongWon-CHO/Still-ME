@@ -6,6 +6,7 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useAuth } from '../src/auth/AuthProvider';
 import { dateLabel, dayKey, fromKey } from '../src/dates';
 import { Dialog } from '../src/Dialog';
+import { GoalEditorScreen } from '../src/goals/GoalEditorScreen';
 import { GoalGlow } from '../src/goals/GoalGlow';
 import { goalGlowChange, type GlowChange } from '../src/goals/glowColors';
 import {
@@ -13,7 +14,13 @@ import {
   requireRecordConnection,
   useRecordOnline,
 } from '../src/goals/RecordConnection';
-import { GOAL_TITLE_LIMIT, goalSeason, type Goal } from '../src/goals/rules';
+import {
+  GOAL_TITLE_LIMIT,
+  goalCriterionLabel,
+  goalSeason,
+  type Goal,
+  type GoalCriterion,
+} from '../src/goals/rules';
 import {
   loadGoalYear,
   loadPastGoalYears,
@@ -71,8 +78,6 @@ function Goals({
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [action, setAction] = useState<Action>();
-  const [text, setText] = useState('');
-  const [firstGoal, setFirstGoal] = useState('');
   const [checkingIn, setCheckingIn] = useState(false);
   const launchCheckIn = useRef(startCheckIn && midyear);
   const [checkInNote, setCheckInNote] = useState('');
@@ -125,16 +130,15 @@ function Goals({
   }
 
   function openEdit(goal?: Goal) {
-    setText(goal?.title ?? '');
     setAction({ type: 'edit', goal });
   }
 
-  function saveGoal(value: string, goal?: Goal) {
+  function saveGoal(value: string, criterion: GoalCriterion, goal?: Goal) {
     const title = value.trim();
     if (!data || !title || title.length > GOAL_TITLE_LIMIT) return;
     const goals = goal
       ? data.goals.map((item) =>
-          item.id === goal.id ? { ...item, title } : item,
+          item.id === goal.id ? { ...item, title, criterion } : item,
         )
       : [
           ...data.goals,
@@ -143,12 +147,10 @@ function Goals({
             title,
             originalTitle: title,
             dropped: false,
+            criterion,
           },
         ];
-    void save({ ...data, goals }, () => {
-      setFirstGoal('');
-      setAction(undefined);
-    });
+    void save({ ...data, goals }, () => setAction(undefined));
   }
 
   async function showPast() {
@@ -294,6 +296,11 @@ function Goals({
                 >
                   <View style={goalStyles.label}>
                     <Text style={styles.body}>{goal.title}</Text>
+                    {goal.criterion && (
+                      <Text style={styles.muted}>
+                        {goalCriterionLabel(goal.criterion)}
+                      </Text>
+                    )}
                     {goal.dropped && <Text style={styles.muted}>내려놓음</Text>}
                   </View>
                   <Pressable
@@ -309,24 +316,12 @@ function Goals({
               ))}
               {!goalCount && (
                 <View style={goalStyles.composer}>
-                  <TextInput
-                    accessibilityLabel="첫 목표"
-                    placeholder="예. 한 달에 책 한 권 읽기"
-                    placeholderTextColor={color.muted}
-                    maxLength={GOAL_TITLE_LIMIT}
-                    value={firstGoal}
-                    onChangeText={setFirstGoal}
-                    editable={!busy}
-                    returnKeyType="done"
-                    onSubmitEditing={() => saveGoal(firstGoal)}
-                    style={goalStyles.firstInput}
-                  />
                   <Button
-                    label="첫 목표 저장"
+                    label="첫 목표 추가"
                     primary
                     fullWidth
-                    disabled={busy || !firstGoal.trim()}
-                    onPress={() => saveGoal(firstGoal)}
+                    disabled={busy}
+                    onPress={() => openEdit()}
                   />
                 </View>
               )}
@@ -385,16 +380,21 @@ function Goals({
           )}
         </>
       )}
-      {online && action && data && (
+      {action?.type === 'edit' && data && (
+        <GoalEditorScreen
+          goal={action.goal}
+          visible={online}
+          busy={busy}
+          onClose={() => {
+            if (!busy) setAction(undefined);
+          }}
+          onSave={(title, criterion) => saveGoal(title, criterion, action.goal)}
+        />
+      )}
+      {online && action && action.type !== 'edit' && data && (
         <Dialog
           title={
-            action.type === 'edit'
-              ? action.goal
-                ? '목표 수정'
-                : '목표 추가'
-              : action.type === 'delete'
-                ? '목표를 삭제할까요?'
-                : action.goal.title
+            action.type === 'delete' ? '목표를 삭제할까요?' : action.goal.title
           }
           message={
             action.type === 'delete' ? '목표 목록에서 지워져요.' : undefined
@@ -403,33 +403,12 @@ function Goals({
             if (!busy) setAction(undefined);
           }}
         >
-          {action.type === 'edit' && (
-            <TextInput
-              accessibilityLabel="목표"
-              placeholder="올해 해보고 싶은 일"
-              placeholderTextColor={color.muted}
-              maxLength={GOAL_TITLE_LIMIT}
-              value={text}
-              onChangeText={setText}
-              returnKeyType="done"
-              onSubmitEditing={() => saveGoal(text, action.goal)}
-              editable={!busy}
-              style={goalStyles.input}
-            />
-          )}
           <Button
             label="취소"
             disabled={busy}
             onPress={() => setAction(undefined)}
           />
-          {action.type === 'edit' ? (
-            <Button
-              label="저장"
-              primary
-              disabled={busy || !text.trim()}
-              onPress={() => saveGoal(text, action.goal)}
-            />
-          ) : action.type === 'delete' ? (
+          {action.type === 'delete' ? (
             <Button
               label="삭제"
               primary
@@ -520,15 +499,6 @@ const goalStyles = StyleSheet.create({
   pressed: { opacity: 0.65 },
   goalRow: { paddingVertical: 6, paddingRight: 8 },
   composer: { gap: 12, marginTop: 'auto' },
-  firstInput: {
-    ...styles.body,
-    minHeight: 52,
-    borderRadius: 26,
-    borderWidth: 1,
-    borderColor: color.line,
-    paddingHorizontal: 18,
-    backgroundColor: color.white,
-  },
   icon: {
     width: 44,
     height: 44,

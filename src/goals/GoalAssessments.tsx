@@ -6,8 +6,15 @@ import {
   usePanGesture,
   useTapGesture,
 } from 'react-native-gesture-handler';
-import { color, styles, Text, TextInput } from '../ui';
-import { PERCENT_STEP, snapPercent, type GoalAssessment } from './rules';
+import { Button, color, styles, Text, TextInput } from '../ui';
+import {
+  GOAL_COUNT_DIGITS,
+  goalCountResult,
+  goalCriterionLabel,
+  PERCENT_STEP,
+  snapPercent,
+  type GoalAssessment,
+} from './rules';
 
 const THUMB_RADIUS = 9;
 
@@ -105,7 +112,10 @@ export function GoalAssessments({
   onChange: (
     id: string,
     change: Partial<
-      Pick<GoalAssessment, 'percent' | 'note' | 'needsReassessment'>
+      Pick<
+        GoalAssessment,
+        'percent' | 'actualCount' | 'note' | 'needsReassessment'
+      >
     >,
   ) => void;
 }) {
@@ -144,9 +154,23 @@ function Assessment({
   onChange: Parameters<typeof GoalAssessments>[0]['onChange'];
 }) {
   const [showOriginal, setShowOriginal] = useState(false);
+  const { criterion, percent, actualCount } = goal;
+  const result =
+    percent === null
+      ? undefined
+      : criterion?.kind === 'once'
+        ? percent === 100
+          ? '해냈어요'
+          : '아직 못 했어요'
+        : criterion?.kind === 'count' && actualCount != null
+          ? `${actualCount}${criterion.unit} · ${percent}%`
+          : `${percent}%`;
   return (
     <View style={styles.card}>
       <Text style={styles.body}>{goal.title}</Text>
+      {criterion && (
+        <Text style={styles.muted}>{goalCriterionLabel(criterion)}</Text>
+      )}
       {goal.dropped && <Text style={styles.muted}>내려놓음</Text>}
       {goal.title !== goal.originalTitle && (
         <>
@@ -167,25 +191,79 @@ function Assessment({
       )}
       {reading ? (
         <>
-          {goal.percent !== null && (
-            <Text style={styles.body}>{goal.percent}%</Text>
-          )}
+          {result && <Text style={styles.body}>{result}</Text>}
           {goal.note && <Text style={styles.body}>{goal.note}</Text>}
         </>
       ) : (
         <>
           {goal.needsReassessment && (
             <Text style={styles.muted}>
-              목표가 바뀌었어요. 달성률을 다시 골라 주세요.
+              목표가 바뀌었어요. 달성 결과를 다시 기록해 주세요.
             </Text>
           )}
-          <PercentSlider
-            goal={goal}
-            disabled={busy}
-            onChange={(percent) =>
-              onChange(goal.id, { percent, needsReassessment: false })
-            }
-          />
+          {criterion?.kind === 'once' ? (
+            <View style={sliderStyles.choices}>
+              {(
+                [
+                  ['해냈어요', 100],
+                  ['아직 못 했어요', 0],
+                ] as const
+              ).map(([label, value]) => (
+                <Button
+                  key={value}
+                  label={label}
+                  disabled={busy}
+                  selected={percent === value}
+                  primary={percent === value}
+                  onPress={() =>
+                    onChange(goal.id, {
+                      percent: percent === value ? null : value,
+                      needsReassessment: false,
+                    })
+                  }
+                />
+              ))}
+            </View>
+          ) : criterion?.kind === 'count' ? (
+            <View style={sliderStyles.choices}>
+              <TextInput
+                accessibilityLabel={`${goal.title} 실제 횟수`}
+                placeholder="실제 횟수"
+                placeholderTextColor={color.muted}
+                inputMode="numeric"
+                maxLength={GOAL_COUNT_DIGITS}
+                editable={!busy}
+                style={sliderStyles.countInput}
+                value={actualCount == null ? '' : String(actualCount)}
+                onChangeText={(value) => {
+                  if (!/^\d*$/.test(value)) return;
+                  onChange(goal.id, {
+                    ...goalCountResult(value, criterion.target),
+                    needsReassessment: false,
+                  });
+                }}
+              />
+              <Text style={styles.body}>{criterion.unit}</Text>
+              {percent !== null && (
+                <Text style={sliderStyles.value}>{percent}%</Text>
+              )}
+            </View>
+          ) : (
+            <>
+              {criterion?.kind === 'weekly' && (
+                <Text style={styles.body}>
+                  이 기준을 얼마나 꾸준히 지켰나요?
+                </Text>
+              )}
+              <PercentSlider
+                goal={goal}
+                disabled={busy}
+                onChange={(percent) =>
+                  onChange(goal.id, { percent, needsReassessment: false })
+                }
+              />
+            </>
+          )}
           <TextInput
             accessibilityLabel={`${goal.title} 한 줄 돌아보기`}
             placeholder="한 줄 돌아보기 (선택)"
@@ -203,6 +281,19 @@ function Assessment({
 }
 
 const sliderStyles = StyleSheet.create({
+  choices: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  countInput: {
+    ...styles.body,
+    minWidth: 84,
+    minHeight: 44,
+    borderBottomWidth: 1,
+    borderBottomColor: color.line,
+  },
   section: { gap: 10 },
   value: { ...styles.muted, color: color.ink, fontWeight: '600' },
   target: {

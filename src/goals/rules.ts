@@ -1,18 +1,58 @@
+export type GoalCriterion =
+  | { kind: 'once' }
+  | { kind: 'count'; target: number; unit: string }
+  | { kind: 'weekly'; target: number };
+
 export type Goal = {
   id: string;
   title: string;
   originalTitle: string;
   dropped: boolean;
+  criterion?: GoalCriterion;
 };
 
 export type GoalAssessment = Goal & {
   percent: number | null;
   note: string;
   needsReassessment: boolean;
+  actualCount?: number | null;
 };
 
 export const GOAL_TITLE_LIMIT = 80;
 export const PERCENT_STEP = 5;
+export const GOAL_COUNT_DIGITS = 6;
+
+export function sameGoalCriterion(a?: GoalCriterion, b?: GoalCriterion) {
+  if (a?.kind !== b?.kind) return false;
+  if (a?.kind === 'count' && b?.kind === 'count') {
+    return a.target === b.target && a.unit === b.unit;
+  }
+  if (a?.kind === 'weekly' && b?.kind === 'weekly') {
+    return a.target === b.target;
+  }
+  return true;
+}
+
+export function goalCriterionLabel(criterion: GoalCriterion) {
+  switch (criterion.kind) {
+    case 'once':
+      return '한 번 해보기';
+    case 'count':
+      return `목표 ${criterion.target}${criterion.unit}`;
+    case 'weekly':
+      return `매주 ${criterion.target}회`;
+  }
+}
+
+export function goalCountResult(value: string, target: number) {
+  const digits = value.replace(/\D/g, '').slice(0, GOAL_COUNT_DIGITS);
+  if (!digits) return { actualCount: null, percent: null };
+  const actualCount = Number(digits);
+  return {
+    actualCount,
+    percent: Math.min(100, Math.round((actualCount / target) * 100)),
+  };
+}
 
 export function goalSeason(today: Date) {
   const month = today.getMonth();
@@ -39,10 +79,14 @@ export function restoreGoalAssessments(
   const byId = new Map(saved.map((item) => [item.id, item]));
   return goals.map((goal) => {
     const previous = byId.get(goal.id);
-    const changed = previous !== undefined && previous.title !== goal.title;
+    const changed =
+      previous !== undefined &&
+      (previous.title !== goal.title ||
+        !sameGoalCriterion(previous.criterion, goal.criterion));
     return {
       ...goal,
       percent: changed ? null : (previous?.percent ?? null),
+      actualCount: changed ? null : (previous?.actualCount ?? null),
       note: previous?.note ?? '',
       needsReassessment:
         (previous?.needsReassessment ?? false) ||

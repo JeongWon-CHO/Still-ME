@@ -1,4 +1,4 @@
-import type { Goal } from './rules';
+import { sameGoalCriterion, type Goal } from './rules';
 
 const colors = [
   [118, 133, 240],
@@ -70,7 +70,12 @@ export function goalGlowChange(
     const color = rgb(red, green, blue);
     if (!old || (old.dropped && !goal.dropped)) return { kind: 'add', color };
     if (old.dropped !== goal.dropped) return { kind: 'remove', color };
-    if (old.title !== goal.title) return { kind: 'edit', color };
+    if (
+      old.title !== goal.title ||
+      !sameGoalCriterion(old.criterion, goal.criterion)
+    ) {
+      return { kind: 'edit', color };
+    }
   }
   const removed = previous.values().next().value;
   if (!removed) return undefined;
