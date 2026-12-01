@@ -7,6 +7,7 @@ import { useAuth } from '../src/auth/AuthProvider';
 import { dateLabel, dayKey, fromKey } from '../src/dates';
 import { Dialog } from '../src/Dialog';
 import { GoalGlow } from '../src/goals/GoalGlow';
+import { goalGlowChange, type GlowChange } from '../src/goals/glowColors';
 import {
   RecordConnection,
   requireRecordConnection,
@@ -64,6 +65,7 @@ function Goals({
   const owner = userId ?? 'guest';
   const { midyear, title } = goalSeason(today);
   const [data, setData] = useState<GoalYear>();
+  const [glowChange, setGlowChange] = useState<GlowChange>();
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -111,6 +113,7 @@ function Goals({
     try {
       await requireRecordConnection(userId);
       await saveGoalYear(owner, year, next);
+      setGlowChange(goalGlowChange(data?.goals ?? [], next.goals));
       setData(next);
       after();
     } catch {
@@ -239,9 +242,7 @@ function Goals({
           )}
           {data && (
             <>
-              <View
-                style={[goalStyles.hero, !goalCount && goalStyles.firstHero]}
-              >
+              <View style={goalStyles.hero}>
                 <Text
                   style={[
                     goalStyles.headline,
@@ -256,7 +257,11 @@ function Goals({
                       : '올해 해보고 싶은 일이 있나요?'}
                 </Text>
                 <View style={goalStyles.glowSpace}>
-                  <GoalGlow count={goalCount} active={online} />
+                  <GoalGlow
+                    goals={data.goals}
+                    change={glowChange}
+                    active={online}
+                  />
                 </View>
               </View>
               {goalCount > 0 && (
@@ -493,15 +498,14 @@ const goalStyles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   screenTitle: { ...styles.muted, color: color.ink, fontWeight: '500' },
   hero: { gap: 14 },
-  firstHero: { flexGrow: 1 },
   headline: {
     color: color.ink,
-    fontSize: 30,
-    lineHeight: 37,
+    fontSize: 26,
+    lineHeight: 33,
     letterSpacing: -0.7,
     fontWeight: '600',
   },
-  centered: { textAlign: 'center', fontSize: 26, lineHeight: 33 },
+  centered: { textAlign: 'center' },
   glowSpace: { flexGrow: 1, justifyContent: 'center', paddingVertical: 10 },
   addGoal: {
     flexDirection: 'row',
@@ -515,7 +519,7 @@ const goalStyles = StyleSheet.create({
   addGoalLabel: { ...styles.muted, color: color.white, fontWeight: '500' },
   pressed: { opacity: 0.65 },
   goalRow: { paddingVertical: 6, paddingRight: 8 },
-  composer: { gap: 12 },
+  composer: { gap: 12, marginTop: 'auto' },
   firstInput: {
     ...styles.body,
     minHeight: 52,

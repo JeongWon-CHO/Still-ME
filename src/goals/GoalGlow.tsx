@@ -1,14 +1,18 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
+  FadeIn,
+  FadeOut,
   type SharedValue,
   useAnimatedProps,
+  useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import Svg, {
@@ -20,32 +24,30 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 
+import { goalPalette, type GlowChange, type GlowPalette } from './glowColors';
+import type { Goal } from './rules';
+
 const orbRadius = 40;
 const AnimatedGradient = Animated.createAnimatedComponent(RadialGradient);
 
-const spots = [
-  { left: 0, top: 0, size: 192, tint: '#7987ED' },
-  { left: 66, top: 54, size: 192, tint: '#EDABDD' },
-  { left: 128, top: 4, size: 174, tint: '#86CFD3' },
-];
+const paletteIn = FadeIn.duration(600);
+const paletteOut = FadeOut.duration(600);
 
 function Orb({
-  tint,
+  palette,
   phase,
-  index,
 }: {
-  tint: string;
+  palette: GlowPalette;
   phase: SharedValue<number>;
-  index: number;
 }) {
   const iris = useAnimatedProps(() => {
-    const t = phase.get() + index * 0.9;
+    const t = phase.get();
     const x = 59 + 16 * Math.sin(t) + 8 * Math.sin(2 * t + 0.4);
     const y = 40 + 13 * Math.sin(2 * t + 0.8) + 4 * Math.cos(t);
     return { cx: x, cy: y, fx: x, fy: y };
   });
   const violet = useAnimatedProps(() => {
-    const t = phase.get() + index * 0.9;
+    const t = phase.get();
     const x = 40 + 15 * Math.sin(t + 2.3) + 8 * Math.cos(2 * t);
     const y = 61 + 14 * Math.cos(2 * t + 1) + 6 * Math.sin(t);
     return { cx: x, cy: y, fx: x, fy: y };
@@ -67,9 +69,9 @@ function Orb({
           r={54}
           animatedProps={iris}
         >
-          <Stop offset="0" stopColor={tint} stopOpacity={0.96} />
-          <Stop offset="0.43" stopColor={tint} stopOpacity={0.61} />
-          <Stop offset="1" stopColor={tint} stopOpacity={0} />
+          <Stop offset="0" stopColor={palette.primary} stopOpacity={0.96} />
+          <Stop offset="0.43" stopColor={palette.primary} stopOpacity={0.61} />
+          <Stop offset="1" stopColor={palette.primary} stopOpacity={0} />
         </AnimatedGradient>
         <AnimatedGradient
           id="violet"
@@ -77,9 +79,13 @@ function Orb({
           r={46}
           animatedProps={violet}
         >
-          <Stop offset="0" stopColor="#8E83EE" stopOpacity={0.94} />
-          <Stop offset="0.43" stopColor="#A99BF4" stopOpacity={0.59} />
-          <Stop offset="1" stopColor="#CFC2F7" stopOpacity={0} />
+          <Stop offset="0" stopColor={palette.secondary} stopOpacity={0.94} />
+          <Stop
+            offset="0.43"
+            stopColor={palette.secondary}
+            stopOpacity={0.59}
+          />
+          <Stop offset="1" stopColor={palette.secondary} stopOpacity={0} />
         </AnimatedGradient>
         <RadialGradient id="peach" cx="49%" cy="61%" r="53%">
           <Stop offset="0" stopColor="#FFF5E9" stopOpacity={0.96} />
@@ -104,16 +110,42 @@ function Orb({
 }
 
 export function GoalGlow({
-  count,
+  goals,
+  change,
   active,
 }: {
-  count: number;
+  goals: Goal[];
+  change?: GlowChange;
   active: boolean;
 }) {
   const reducedMotion = useReducedMotion();
   const { width } = useWindowDimensions();
   const scale = Math.min(302, Math.max(1, width - 48)) / 302;
   const phase = useSharedValue(0);
+  const highlight = useSharedValue(0);
+  const highlightStyle = useAnimatedStyle(() => ({ opacity: highlight.get() }));
+  const palette = goalPalette(goals);
+  const size = 238 * scale;
+
+  useEffect(() => {
+    if (!change || !active || reducedMotion) return;
+    if (change.kind === 'remove') {
+      highlight.set(0.5);
+      highlight.set(withTiming(0, { duration: 600 }));
+    } else {
+      highlight.set(0);
+      highlight.set(
+        withSequence(
+          withTiming(change.kind === 'edit' ? 0.5 : 0.68, { duration: 170 }),
+          withTiming(0, { duration: 430 }),
+        ),
+      );
+    }
+    return () => {
+      cancelAnimation(highlight);
+      highlight.set(0);
+    };
+  }, [active, change, highlight, reducedMotion]);
 
   useFocusEffect(
     useCallback(() => {
@@ -138,33 +170,47 @@ export function GoalGlow({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      {spots.slice(0, count || spots.length).map((spot, index) => {
-        const single = count === 1;
-        const size = (single ? 238 : spot.size) * scale;
-        return (
-          <View
-            key={spot.tint}
-            style={[
-              glowStyles.spot,
-              {
-                top: (single ? 3 : spot.top) * scale,
-                left:
-                  (single ? 32 : spot.left + (count === 2 ? 24 : 0)) * scale,
-                width: size,
-                height: size,
-                opacity: count ? 1 : 0.86,
-              },
-            ]}
-          >
-            <Orb tint={spot.tint} phase={phase} index={index} />
-          </View>
-        );
-      })}
+      <View style={[glowStyles.orb, { width: size, height: size }]}>
+        <Animated.View
+          key={`${palette.primary}|${palette.secondary}`}
+          entering={change && !reducedMotion ? paletteIn : undefined}
+          exiting={!reducedMotion ? paletteOut : undefined}
+          style={StyleSheet.absoluteFill}
+        >
+          <Orb palette={palette} phase={phase} />
+        </Animated.View>
+        {change && !reducedMotion && (
+          <Animated.View style={[StyleSheet.absoluteFill, highlightStyle]}>
+            <Svg width="100%" height="100%" viewBox="0 0 100 100">
+              <Defs>
+                <RadialGradient id="goal-change">
+                  <Stop
+                    offset="0"
+                    stopColor="#FFFFFF"
+                    stopOpacity={change.kind === 'edit' ? 0.95 : 0.55}
+                  />
+                  <Stop
+                    offset="0.5"
+                    stopColor={change.color}
+                    stopOpacity={0.72}
+                  />
+                  <Stop offset="1" stopColor={change.color} stopOpacity={0} />
+                </RadialGradient>
+              </Defs>
+              <Circle cx="50" cy="50" r={orbRadius} fill="url(#goal-change)" />
+            </Svg>
+          </Animated.View>
+        )}
+      </View>
     </View>
   );
 }
 
 const glowStyles = StyleSheet.create({
-  frame: { alignSelf: 'center' },
-  spot: { position: 'absolute' },
+  frame: {
+    alignSelf: 'center',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orb: { position: 'relative' },
 });
