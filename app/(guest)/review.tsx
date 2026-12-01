@@ -1,7 +1,14 @@
 import { useJournalEntry } from '../../src/journal/useJournalEntry';
 import { useFocusEffect } from 'expo-router';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
-import { type ComponentRef, useCallback, useRef, useState } from 'react';
+import {
+  type ComponentRef,
+  Fragment,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Alert,
   BackHandler,
@@ -10,19 +17,40 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppHeader } from '../../src/AppHeader';
+import { useAuth } from '../../src/auth/AuthProvider';
 import {
   Cycle,
   dateLabel,
+  fromKey,
   offsetDay,
   reviewEnd,
   reviewPeriod,
 } from '../../src/dates';
 import { Dialog } from '../../src/Dialog';
+import { GoalAssessments } from '../../src/goals/GoalAssessments';
+import {
+  RecordConnection,
+  requireRecordConnection,
+  useRecordOnline,
+} from '../../src/goals/RecordConnection';
+import {
+  restoreGoalAssessments,
+  type GoalAssessment,
+} from '../../src/goals/rules';
+import {
+  loadGoalYear,
+  loadSavedAssessments,
+  saveAnnualReview,
+} from '../../src/goals/storage';
 import { RecordCardHeader } from '../../src/RecordCardHeader';
 import { reviewTitle, reviewTitles } from '../../src/review/labels';
 import { ReviewHome } from '../../src/review/ReviewHome';
 import { Entry, getDatabase, Review } from '../../src/store';
 import { Button, color, Page, styles, Text, TextInput } from '../../src/ui';
+import { useTodayDate } from '../../src/useTodayDate';
 
 const monthly = [
   '이번 달을 한 문장으로 표현한다면?',
@@ -43,50 +71,76 @@ const yearly = [
   '내년에는 어떤 사람이 되고 싶나요?',
   '1년 뒤의 나에게 편지를 남겨 주세요.',
 ];
-const groups: Record<number, string> = {
-  0: '한 해를 기억하며',
-  3: '지금의 나를 기록하며',
-  7: '다가올 한 해를 바라보며',
-};
+const annualSections = [
+  { start: 0, title: '한 해를 기억하며' },
+  { start: 3, title: '지금의 나를 기록하며' },
+  { start: 7, title: '다가올 한 해를 바라보며' },
+];
 
 export default function Reviews() {
-  const [today, setToday] = useState(() => new Date());
+  const todayKey = useTodayDate();
+  const today = useMemo(() => fromKey(todayKey), [todayKey]);
   const [selection, setSelection] = useState<{
     cycle: Cycle;
     period?: string;
+    openedOn: Date;
   }>();
   const close = useCallback(() => setSelection(undefined), []);
+  const userId = useAuth().session?.user.id;
+  const opening = useRef(false);
 
-  useFocusEffect(
-    useCallback(() => {
-      setToday(new Date());
-    }, []),
-  );
+  async function open(cycle: Cycle, period?: string) {
+    if (opening.current) return;
+    opening.current = true;
+    try {
+      await requireRecordConnection(userId);
+      setSelection({ cycle, period, openedOn: today });
+    } catch {
+      Alert.alert('인터넷 연결을 확인해 주세요.');
+    } finally {
+      opening.current = false;
+    }
+  }
 
   return (
     <View style={styles.safe}>
-      <View
-        style={styles.safe}
-        pointerEvents={selection ? 'none' : 'auto'}
-        accessibilityElementsHidden={Boolean(selection)}
-        importantForAccessibility={selection ? 'no-hide-descendants' : 'auto'}
-      >
-        <ReviewHome
-          today={today}
-          visible={!selection}
-          onOpen={(cycle, period) => setSelection({ cycle, period })}
-        />
-      </View>
-      {selection && (
-        <View style={StyleSheet.absoluteFill}>
-          <ReviewDetail
-            cycle={selection.cycle}
-            archivedPeriod={selection.period}
-            today={today}
-            onClose={close}
-          />
-        </View>
+      {!selection && (
+        <SafeAreaView edges={['top', 'left', 'right']}>
+          <View
+            style={[styles.content, styles.tabContent, reviewStyles.homeHeader]}
+          >
+            <AppHeader />
+          </View>
+        </SafeAreaView>
       )}
+      <RecordConnection topInset={Boolean(selection)}>
+        <View style={styles.safe}>
+          <View
+            style={styles.safe}
+            pointerEvents={selection ? 'none' : 'auto'}
+            accessibilityElementsHidden={Boolean(selection)}
+            importantForAccessibility={
+              selection ? 'no-hide-descendants' : 'auto'
+            }
+          >
+            <ReviewHome
+              today={today}
+              visible={!selection}
+              onOpen={(cycle, period) => void open(cycle, period)}
+            />
+          </View>
+          {selection && (
+            <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+              <ReviewDetail
+                cycle={selection.cycle}
+                archivedPeriod={selection.period}
+                today={selection.openedOn}
+                onClose={close}
+              />
+            </GestureHandlerRootView>
+          )}
+        </View>
+      </RecordConnection>
     </View>
   );
 }
@@ -103,9 +157,14 @@ function ReviewDetail({
   onClose: () => void;
 }) {
   const { loadEntriesInRange } = useJournalEntry();
+  const userId = useAuth().session?.user.id;
+  const owner = userId ?? 'guest';
+  const online = useRecordOnline();
   const [week, setWeek] = useState(0);
   const [answers, setAnswers] = useState<string[]>([]);
   const [editAnswers, setEditAnswers] = useState<string[] | null>(null);
+  const [assessments, setAssessments] = useState<GoalAssessment[]>([]);
+  const [editAssessments, setEditAssessments] = useState<GoalAssessment[]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [weekly, setWeekly] = useState<
     { period: string; answer: string | undefined }[]
@@ -151,7 +210,7 @@ function ReviewDetail({
         await pendingWrite.current;
         if (!active) return;
         const db = await getDatabase();
-        const [diary, review, weeks] = await Promise.all([
+        const [diary, review, weeks, loadedAssessments] = await Promise.all([
           cycle === 'year' ? [] : loadEntriesInRange(start, end),
           db.getFirstAsync<Review>(
             'SELECT * FROM reviews WHERE cycle = ? AND period = ?',
@@ -165,7 +224,16 @@ function ReviewDetail({
                 end,
               )
             : [],
+          cycle === 'year' ? loadSavedAssessments(owner, start) : [],
         ]);
+        if (!active) return;
+        const goalAssessments =
+          cycle === 'year' && !review?.done
+            ? restoreGoalAssessments(
+                (await loadGoalYear(owner, Number(start.slice(0, 4)))).goals,
+                loadedAssessments,
+              )
+            : loadedAssessments;
         if (!active) return;
         const loadedAnswers = review ? JSON.parse(review.answers) : [];
         const weeklySummaries = weeks.map(({ period, answers }) => ({
@@ -176,6 +244,7 @@ function ReviewDetail({
         setWeekly(weeklySummaries);
         setAnswers(loadedAnswers);
         setEditAnswers(null);
+        setAssessments(goalAssessments);
         setDeleteStatus(undefined);
         setDone(Boolean(review?.done));
         setStatus(archivedPeriod && !review?.done ? 'error' : 'ready');
@@ -186,7 +255,7 @@ function ReviewDetail({
       return () => {
         active = false;
       };
-    }, [archivedPeriod, cycle, start, end, loadEntriesInRange]),
+    }, [archivedPeriod, cycle, start, end, loadEntriesInRange, owner]),
   );
 
   async function write(operation: () => Promise<void>) {
@@ -202,22 +271,31 @@ function ReviewDetail({
   }
 
   function save(complete: boolean) {
-    if (pendingWrite.current) return;
+    if (pendingWrite.current || !online) return;
     const draft = editAnswers ?? answers;
+    const goalDraft = (
+      editAnswers === null ? assessments : editAssessments
+    ).map((goal) => ({ ...goal, note: goal.note.trim() }));
     if (complete && !draft.some((answer) => answer?.trim())) {
       Alert.alert('회고를 한 줄 이상 적어 주세요.');
       return;
     }
     void write(async () => {
       try {
-        const db = await getDatabase();
-        await db.runAsync(
-          'INSERT OR REPLACE INTO reviews VALUES (?, ?, ?, ?)',
-          cycle,
-          start,
-          JSON.stringify(draft),
-          complete ? 1 : 0,
-        );
+        await requireRecordConnection(userId);
+        if (cycle === 'year') {
+          await saveAnnualReview(owner, start, draft, goalDraft, complete);
+          setAssessments(goalDraft);
+        } else {
+          const db = await getDatabase();
+          await db.runAsync(
+            'INSERT OR REPLACE INTO reviews (cycle, period, answers, done) VALUES (?, ?, ?, ?)',
+            cycle,
+            start,
+            JSON.stringify(draft),
+            complete ? 1 : 0,
+          );
+        }
         setAnswers(draft);
         setDone(complete);
         setEditAnswers(null);
@@ -237,15 +315,24 @@ function ReviewDetail({
   }
 
   function remove() {
-    if (!deleteStatus) return;
+    if (!deleteStatus || !online) return;
     void write(async () => {
       try {
+        await requireRecordConnection(userId);
+        const nextAssessments =
+          cycle === 'year' && !archivedPeriod
+            ? restoreGoalAssessments(
+                (await loadGoalYear(owner, Number(start.slice(0, 4)))).goals,
+                [],
+              )
+            : [];
         const db = await getDatabase();
         await db.runAsync(
           'DELETE FROM reviews WHERE cycle = ? AND period = ?',
           cycle,
           start,
         );
+        setAssessments(nextAssessments);
         setAnswers([]);
         setDone(false);
         setDeleteStatus(undefined);
@@ -305,6 +392,49 @@ function ReviewDetail({
   const visibleFields = fields.filter((field) => field.answered);
   if (!reading) {
     visibleFields.push(...fields.filter((field) => !field.answered));
+  }
+  const goalDraft = editAnswers === null ? assessments : editAssessments;
+  const goalSection = cycle === 'year' && goalDraft.length > 0 && (
+    <View style={reviewStyles.goalSection}>
+      <GoalAssessments
+        goals={goalDraft}
+        reading={reading}
+        busy={busy}
+        onChange={(id, change) => {
+          if (pendingWrite.current || !online) return;
+          const update =
+            editAnswers === null ? setAssessments : setEditAssessments;
+          update((previous) =>
+            previous.map((goal) =>
+              goal.id === id ? { ...goal, ...change } : goal,
+            ),
+          );
+        }}
+      />
+    </View>
+  );
+  const displayedSections = annualSections.filter(({ start }, section) => {
+    const end = annualSections[section + 1]?.start ?? fields.length;
+    return (
+      !reading ||
+      (start === 3 && Boolean(goalSection)) ||
+      fields.slice(start, end).some(({ answered }) => answered)
+    );
+  });
+
+  function annualHeading(index: number) {
+    if (cycle !== 'year') return null;
+    const position = displayedSections.findIndex(
+      ({ start }) => start === index,
+    );
+    if (position < 0) return null;
+    return (
+      <View style={position > 0 ? reviewStyles.annualSectionBreak : undefined}>
+        <Text style={styles.heading} accessibilityRole="header">
+          {displayedSections[position].title}
+        </Text>
+      </View>
+    );
   }
   const context = cycle !== 'year' && (
     <View
@@ -447,37 +577,46 @@ function ReviewDetail({
                 compact
                 busy={busy}
                 hideActions={!reading}
-                onEdit={() => setEditAnswers(answers)}
+                onEdit={() => {
+                  setEditAnswers(answers);
+                  setEditAssessments(assessments);
+                }}
                 onDelete={() => setDeleteStatus('confirm')}
               />
-              {visibleFields.map(({ prompt, index }) => (
-                <View key={prompt} style={reviewStyles.answer}>
-                  {cycle !== 'week' && (
-                    <Text style={styles.muted}>{prompt}</Text>
-                  )}
-                  <TextInput
-                    multiline
-                    scrollEnabled={false}
-                    accessibilityLabel={reading ? undefined : prompt}
-                    value={draft[index] ?? ''}
-                    editable={!reading && !busy}
-                    placeholder={
-                      hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'
-                    }
-                    placeholderTextColor={color.muted}
-                    underlineColorAndroid="transparent"
-                    style={reviewStyles.completedInput}
-                    onChangeText={(value) => changeAnswer(index, value)}
-                  />
-                </View>
-              ))}
+              {(cycle === 'year' ? fields : visibleFields).map(
+                ({ prompt, index, answered }) => (
+                  <Fragment key={prompt}>
+                    {annualHeading(index)}
+                    {(!reading || answered) && (
+                      <View style={reviewStyles.answer}>
+                        {cycle !== 'week' && (
+                          <Text style={styles.muted}>{prompt}</Text>
+                        )}
+                        <TextInput
+                          multiline
+                          scrollEnabled={false}
+                          accessibilityLabel={reading ? undefined : prompt}
+                          value={draft[index] ?? ''}
+                          editable={!reading && !busy}
+                          placeholder={
+                            hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'
+                          }
+                          placeholderTextColor={color.muted}
+                          underlineColorAndroid="transparent"
+                          style={reviewStyles.completedInput}
+                          onChangeText={(value) => changeAnswer(index, value)}
+                        />
+                      </View>
+                    )}
+                    {index === 3 && goalSection}
+                  </Fragment>
+                ),
+              )}
             </View>
           ) : (
             prompts.map((prompt, index) => (
               <View key={prompt} style={{ gap: 10 }}>
-                {cycle === 'year' && groups[index] && (
-                  <Text style={styles.heading}>{groups[index]}</Text>
-                )}
+                {annualHeading(index)}
                 <View style={styles.card}>
                   <Text style={styles.body}>{prompt}</Text>
                   <TextInput
@@ -493,6 +632,7 @@ function ReviewDetail({
                     onChangeText={(value) => changeAnswer(index, value)}
                   />
                 </View>
+                {index === 3 && goalSection}
               </View>
             ))
           )}
@@ -551,7 +691,7 @@ function ReviewDetail({
           )}
           {cycle === 'month' && <View style={reviewStyles.contextDivider} />}
           {contextBelow && context}
-          {reading && deleteStatus && (
+          {online && reading && deleteStatus && (
             <Dialog
               title="회고를 삭제할까요?"
               message={
@@ -583,6 +723,7 @@ function ReviewDetail({
 }
 
 const reviewStyles = StyleSheet.create({
+  homeHeader: { paddingBottom: 12 },
   detailHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   back: {
     marginLeft: -18,
@@ -607,6 +748,19 @@ const reviewStyles = StyleSheet.create({
     backgroundColor: color.line,
     marginTop: 12,
     marginBottom: 8,
+  },
+  annualSectionBreak: {
+    borderTopWidth: 1,
+    borderTopColor: color.line,
+    marginTop: 16,
+    paddingTop: 26,
+  },
+  goalSection: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: color.line,
+    marginVertical: 18,
+    paddingVertical: 28,
   },
   diaryLink: {
     minHeight: 44,

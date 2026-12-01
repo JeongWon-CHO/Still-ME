@@ -69,6 +69,7 @@ function Navigation() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Protected guard={guest || Boolean(session)}>
         <Stack.Screen name="(guest)" />
+        <Stack.Screen name="yearly-goals" />
       </Stack.Protected>
       <Stack.Protected guard={!session}>
         <Stack.Screen name="login" options={{ statusBarStyle: 'light' }} />
