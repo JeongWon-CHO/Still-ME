@@ -1,3 +1,4 @@
+import { Target } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -79,11 +80,15 @@ function PercentSlider({
         >
           <View pointerEvents="none" style={sliderStyles.track}>
             {percent !== null && (
-              <>
-                <View style={[sliderStyles.fill, { width: `${percent}%` }]} />
-                <View style={[sliderStyles.thumb, { left: `${percent}%` }]} />
-              </>
+              <View style={[sliderStyles.fill, { width: `${percent}%` }]} />
             )}
+            <View
+              style={[
+                sliderStyles.thumb,
+                { left: `${percent ?? 50}%` },
+                percent === null && sliderStyles.emptyThumb,
+              ]}
+            />
           </View>
         </View>
       </GestureDetector>
@@ -167,7 +172,10 @@ function Assessment({
           : `${percent}%`;
   return (
     <View style={styles.card}>
-      <Text style={styles.body}>{goal.title}</Text>
+      <View style={sliderStyles.goalHeading}>
+        <Target size={18} color={color.ink} accessible={false} />
+        <Text style={sliderStyles.goalTitle}>{goal.title}</Text>
+      </View>
       {criterion && (
         <Text style={styles.muted}>{goalCriterionLabel(criterion)}</Text>
       )}
@@ -264,16 +272,19 @@ function Assessment({
               />
             </>
           )}
-          <TextInput
-            accessibilityLabel={`${goal.title} 한 줄 돌아보기`}
-            placeholder="한 줄 돌아보기 (선택)"
-            placeholderTextColor={color.muted}
-            editable={!busy}
-            multiline
-            style={sliderStyles.note}
-            value={goal.note}
-            onChangeText={(note) => onChange(goal.id, { note })}
-          />
+          <View style={sliderStyles.noteField}>
+            <Text style={styles.body}>목표 메모 (선택)</Text>
+            <TextInput
+              accessibilityLabel={`${goal.title} 목표 메모 (선택)`}
+              placeholder="느낀 점이나 기억할 일을 적어보세요."
+              placeholderTextColor={color.muted}
+              editable={!busy}
+              multiline
+              style={sliderStyles.note}
+              value={goal.note}
+              onChangeText={(note) => onChange(goal.id, { note })}
+            />
+          </View>
         </>
       )}
     </View>
@@ -281,6 +292,8 @@ function Assessment({
 }
 
 const sliderStyles = StyleSheet.create({
+  goalHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  goalTitle: { ...styles.body, flex: 1, fontWeight: '600' },
   choices: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -312,10 +325,26 @@ const sliderStyles = StyleSheet.create({
     borderRadius: THUMB_RADIUS,
     backgroundColor: color.ink,
   },
+  emptyThumb: {
+    backgroundColor: color.white,
+    borderWidth: 1.5,
+    borderColor: color.muted,
+  },
   originalButton: {
     alignSelf: 'flex-start',
     minHeight: 44,
     justifyContent: 'center',
   },
-  note: { ...styles.body, minHeight: 44 },
+  noteField: { gap: 6, marginTop: 6 },
+  note: {
+    ...styles.body,
+    minHeight: 76,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.canvas,
+    textAlignVertical: 'top',
+  },
 });

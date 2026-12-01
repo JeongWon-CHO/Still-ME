@@ -71,11 +71,11 @@ const yearly = [
   '내년에는 어떤 사람이 되고 싶나요?',
   '1년 뒤의 나에게 편지를 남겨 주세요.',
 ];
-const groups: Record<number, string> = {
-  0: '한 해를 기억하며',
-  3: '지금의 나를 기록하며',
-  7: '다가올 한 해를 바라보며',
-};
+const annualSections = [
+  { start: 0, title: '한 해를 기억하며' },
+  { start: 3, title: '지금의 나를 기록하며' },
+  { start: 7, title: '다가올 한 해를 바라보며' },
+];
 
 export default function Reviews() {
   const todayKey = useTodayDate();
@@ -393,23 +393,49 @@ function ReviewDetail({
   if (!reading) {
     visibleFields.push(...fields.filter((field) => !field.answered));
   }
-  const goalSection = cycle === 'year' && (
-    <GoalAssessments
-      goals={editAnswers === null ? assessments : editAssessments}
-      reading={reading}
-      busy={busy}
-      onChange={(id, change) => {
-        if (pendingWrite.current || !online) return;
-        const update =
-          editAnswers === null ? setAssessments : setEditAssessments;
-        update((previous) =>
-          previous.map((goal) =>
-            goal.id === id ? { ...goal, ...change } : goal,
-          ),
-        );
-      }}
-    />
+  const goalDraft = editAnswers === null ? assessments : editAssessments;
+  const goalSection = cycle === 'year' && goalDraft.length > 0 && (
+    <View style={reviewStyles.goalSection}>
+      <GoalAssessments
+        goals={goalDraft}
+        reading={reading}
+        busy={busy}
+        onChange={(id, change) => {
+          if (pendingWrite.current || !online) return;
+          const update =
+            editAnswers === null ? setAssessments : setEditAssessments;
+          update((previous) =>
+            previous.map((goal) =>
+              goal.id === id ? { ...goal, ...change } : goal,
+            ),
+          );
+        }}
+      />
+    </View>
   );
+  const displayedSections = annualSections.filter(({ start }, section) => {
+    const end = annualSections[section + 1]?.start ?? fields.length;
+    return (
+      !reading ||
+      (start === 3 && Boolean(goalSection)) ||
+      fields.slice(start, end).some(({ answered }) => answered)
+    );
+  });
+
+  function annualHeading(index: number) {
+    if (cycle !== 'year') return null;
+    const position = displayedSections.findIndex(
+      ({ start }) => start === index,
+    );
+    if (position < 0) return null;
+    return (
+      <View style={position > 0 ? reviewStyles.annualSectionBreak : undefined}>
+        <Text style={styles.heading} accessibilityRole="header">
+          {displayedSections[position].title}
+        </Text>
+      </View>
+    );
+  }
   const context = cycle !== 'year' && (
     <View
       style={reviewStyles.context}
@@ -560,6 +586,7 @@ function ReviewDetail({
               {(cycle === 'year' ? fields : visibleFields).map(
                 ({ prompt, index, answered }) => (
                   <Fragment key={prompt}>
+                    {annualHeading(index)}
                     {(!reading || answered) && (
                       <View style={reviewStyles.answer}>
                         {cycle !== 'week' && (
@@ -589,9 +616,7 @@ function ReviewDetail({
           ) : (
             prompts.map((prompt, index) => (
               <View key={prompt} style={{ gap: 10 }}>
-                {cycle === 'year' && groups[index] && (
-                  <Text style={styles.heading}>{groups[index]}</Text>
-                )}
+                {annualHeading(index)}
                 <View style={styles.card}>
                   <Text style={styles.body}>{prompt}</Text>
                   <TextInput
@@ -723,6 +748,19 @@ const reviewStyles = StyleSheet.create({
     backgroundColor: color.line,
     marginTop: 12,
     marginBottom: 8,
+  },
+  annualSectionBreak: {
+    borderTopWidth: 1,
+    borderTopColor: color.line,
+    marginTop: 16,
+    paddingTop: 26,
+  },
+  goalSection: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: color.line,
+    marginVertical: 18,
+    paddingVertical: 28,
   },
   diaryLink: {
     minHeight: 44,
