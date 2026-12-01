@@ -11,11 +11,14 @@ import { useReducedMotion } from 'react-native-reanimated';
 import Svg, {
   Circle,
   Defs,
-  LinearGradient,
+  G,
+  Mask,
   Path,
   RadialGradient,
   Stop,
 } from 'react-native-svg';
+
+const orbRadius = 40;
 
 const spots = [
   { left: 0, top: 0, size: 192, tint: '#8C84EF' },
@@ -34,6 +37,21 @@ const sparkleGroups = [
     { x: 40, y: 151, size: 7, tint: '#DDC5BA' },
   ],
 ];
+
+function SoftOrbEdge() {
+  return (
+    <>
+      <RadialGradient id="soft-edge">
+        <Stop offset="0.8" stopColor="#FFFFFF" />
+        <Stop offset="0.92" stopColor="#FFFFFF" stopOpacity={0.44} />
+        <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
+      </RadialGradient>
+      <Mask id="orb-edge" maskType="alpha">
+        <Circle cx="50" cy="50" r={orbRadius} fill="url(#soft-edge)" />
+      </Mask>
+    </>
+  );
+}
 
 export function GoalGlow({
   count,
@@ -97,17 +115,24 @@ export function GoalGlow({
           >
             <Svg width="100%" height="100%" viewBox="0 0 100 100">
               <Defs>
+                <SoftOrbEdge />
                 <RadialGradient id="halo">
                   <Stop
                     offset="0.62"
                     stopColor={spot.tint}
-                    stopOpacity={0.22}
+                    stopOpacity={0.16}
                   />
                   <Stop offset="1" stopColor={spot.tint} stopOpacity={0} />
                 </RadialGradient>
               </Defs>
-              <Circle cx="50" cy="50" r="50" fill="url(#halo)" />
-              <Circle cx="50" cy="50" r="41" fill="#F3ECFB" />
+              <Circle cx="50" cy="50" r="46" fill="url(#halo)" />
+              <Circle
+                cx="50"
+                cy="50"
+                r={orbRadius}
+                fill="#F3ECFB"
+                mask="url(#orb-edge)"
+              />
             </Svg>
             <Animated.View
               style={[
@@ -129,6 +154,7 @@ export function GoalGlow({
             >
               <Svg width="100%" height="100%" viewBox="0 0 100 100">
                 <Defs>
+                  <SoftOrbEdge />
                   <RadialGradient id="iris" cx="72%" cy="38%" r="68%">
                     <Stop offset="0" stopColor={spot.tint} stopOpacity={0.96} />
                     <Stop
@@ -148,8 +174,10 @@ export function GoalGlow({
                     <Stop offset="1" stopColor="#CFC2F7" stopOpacity={0} />
                   </RadialGradient>
                 </Defs>
-                <Circle cx="50" cy="50" r="41" fill="url(#iris)" />
-                <Circle cx="50" cy="50" r="41" fill="url(#violet)" />
+                <G mask="url(#orb-edge)">
+                  <Circle cx="50" cy="50" r={orbRadius} fill="url(#iris)" />
+                  <Circle cx="50" cy="50" r={orbRadius} fill="url(#violet)" />
+                </G>
               </Svg>
             </Animated.View>
             <Svg
@@ -159,6 +187,7 @@ export function GoalGlow({
               style={StyleSheet.absoluteFill}
             >
               <Defs>
+                <SoftOrbEdge />
                 <RadialGradient id="peach" cx="49%" cy="61%" r="53%">
                   <Stop offset="0" stopColor="#FFF5E9" stopOpacity={0.96} />
                   <Stop offset="0.41" stopColor="#FCD9EA" stopOpacity={0.72} />
@@ -169,22 +198,11 @@ export function GoalGlow({
                   <Stop offset="0.39" stopColor="#FFFDFE" stopOpacity={0.66} />
                   <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
                 </RadialGradient>
-                <LinearGradient id="rim" x1="5%" y1="0%" x2="86%" y2="100%">
-                  <Stop offset="0" stopColor="#FFFFFF" />
-                  <Stop offset="0.5" stopColor="#FFFFFF" stopOpacity={0.49} />
-                  <Stop offset="1" stopColor="#FFF7F2" />
-                </LinearGradient>
               </Defs>
-              <Circle cx="50" cy="50" r="41" fill="url(#peach)" />
-              <Circle cx="50" cy="50" r="41" fill="url(#sheen)" />
-              <Circle
-                cx="50"
-                cy="50"
-                r="40.5"
-                fill="none"
-                stroke="url(#rim)"
-                strokeWidth="1.35"
-              />
+              <G mask="url(#orb-edge)">
+                <Circle cx="50" cy="50" r={orbRadius} fill="url(#peach)" />
+                <Circle cx="50" cy="50" r={orbRadius} fill="url(#sheen)" />
+              </G>
             </Svg>
           </View>
         );

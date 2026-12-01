@@ -502,7 +502,7 @@ const goalStyles = StyleSheet.create({
     fontWeight: '600',
   },
   centered: { textAlign: 'center', fontSize: 26, lineHeight: 33 },
-  glowSpace: { flexGrow: 1, justifyContent: 'center' },
+  glowSpace: { flexGrow: 1, justifyContent: 'center', paddingVertical: 10 },
   addGoal: {
     flexDirection: 'row',
     alignItems: 'center',
