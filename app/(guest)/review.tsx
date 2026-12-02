@@ -3,15 +3,20 @@ import { useFocusEffect } from 'expo-router';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import {
   type ComponentRef,
-  Fragment,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
   Alert,
+  AppState,
   BackHandler,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   type ScrollView,
   StyleSheet,
@@ -46,6 +51,12 @@ import {
   saveAnnualReview,
 } from '../../src/goals/storage';
 import { RecordCardHeader } from '../../src/RecordCardHeader';
+import {
+  firstAnnualPage,
+  getAnnualSections,
+  restoreAnnualPage,
+  type AnnualPageId,
+} from '../../src/review/annualSteps';
 import { reviewTitle, reviewTitles } from '../../src/review/labels';
 import { ReviewHome } from '../../src/review/ReviewHome';
 import { Entry, getDatabase, Review } from '../../src/store';
@@ -71,11 +82,11 @@ const yearly = [
   '내년에는 어떤 사람이 되고 싶나요?',
   '1년 뒤의 나에게 편지를 남겨 주세요.',
 ];
-const annualSections = [
-  { start: 0, title: '한 해를 기억하며' },
-  { start: 3, title: '지금의 나를 기록하며' },
-  { start: 7, title: '다가올 한 해를 바라보며' },
-];
+type AnnualDraft = {
+  page: AnnualPageId;
+  answers: string[];
+  assessments: GoalAssessment[];
+};
 
 export default function Reviews() {
   const todayKey = useTodayDate();
@@ -175,11 +186,19 @@ function ReviewDetail({
   );
   const [busy, setBusy] = useState(false);
   const pendingWrite = useRef<Promise<void> | null>(null);
+  const [annualPage, setAnnualPage] = useState<AnnualPageId>(firstAnnualPage);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const savedAnnualDraft = useRef<AnnualDraft | null>(null);
+  const annualDraftWrite = useRef<Promise<void> | null>(null);
+  const annualDraftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const [deleteStatus, setDeleteStatus] = useState<'confirm' | 'error'>();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const diaryListY = useRef<number | null>(null);
 
   const reading = done && editAnswers === null;
+  const inAnnualFunnel = cycle === 'year' && !done && status === 'ready';
   const contextBelow = Boolean(archivedPeriod) || cycle === 'month';
 
   const { start, end } = archivedPeriod
@@ -189,21 +208,11 @@ function ReviewDetail({
         cycle,
       );
 
+  const annualLoadKey = useRef<string | null>(null);
   useFocusEffect(
     useCallback(() => {
-      const subscription = BackHandler.addEventListener(
-        'hardwareBackPress',
-        () => {
-          if (!pendingWrite.current) onClose();
-          return true;
-        },
-      );
-      return () => subscription.remove();
-    }, [onClose]),
-  );
-
-  useFocusEffect(
-    useCallback(() => {
+      const key = `${owner}:${start}`;
+      if (cycle === 'year' && annualLoadKey.current === key) return;
       let active = true;
       setStatus('loading');
       async function load() {
@@ -235,7 +244,9 @@ function ReviewDetail({
               )
             : loadedAssessments;
         if (!active) return;
-        const loadedAnswers = review ? JSON.parse(review.answers) : [];
+        const loadedAnswers = review
+          ? (JSON.parse(review.answers) as string[])
+          : [];
         const weeklySummaries = weeks.map(({ period, answers }) => ({
           period,
           answer: (JSON.parse(answers) as string[])[0],
@@ -247,6 +258,20 @@ function ReviewDetail({
         setAssessments(goalAssessments);
         setDeleteStatus(undefined);
         setDone(Boolean(review?.done));
+        if (cycle === 'year') {
+          const page = restoreAnnualPage(
+            review?.draft_step,
+            goalAssessments.map(({ id }) => id),
+          );
+          savedAnnualDraft.current = {
+            page,
+            answers: loadedAnswers,
+            assessments: goalAssessments,
+          };
+          setAnnualPage(page);
+          setDraftSaveFailed(false);
+          annualLoadKey.current = key;
+        }
         setStatus(archivedPeriod && !review?.done ? 'error' : 'ready');
       }
       void load().catch(() => {
@@ -258,25 +283,119 @@ function ReviewDetail({
     }, [archivedPeriod, cycle, start, end, loadEntriesInRange, owner]),
   );
 
-  async function write(operation: () => Promise<void>) {
+  const write = useCallback(async (operation: () => Promise<void>) => {
     if (pendingWrite.current) return;
     setBusy(true);
-    pendingWrite.current = operation();
+    pendingWrite.current = Promise.resolve().then(operation);
     try {
       await pendingWrite.current;
     } finally {
       pendingWrite.current = null;
       setBusy(false);
     }
-  }
+  }, []);
+
+  const persistAnnualDraft = useCallback(
+    (page: AnnualPageId) => {
+      const previousWrite = annualDraftWrite.current;
+      const operation = async () => {
+        await previousWrite?.catch(() => undefined);
+        const saved = savedAnnualDraft.current;
+        if (
+          saved?.page === page &&
+          saved.answers === answers &&
+          saved.assessments === assessments
+        )
+          return;
+        await requireRecordConnection(userId);
+        await saveAnnualReview(owner, start, answers, assessments, page);
+        savedAnnualDraft.current = { page, answers, assessments };
+      };
+      const pending = operation().finally(() => {
+        if (annualDraftWrite.current === pending)
+          annualDraftWrite.current = null;
+      });
+      annualDraftWrite.current = pending;
+      return pending;
+    },
+    [answers, assessments, owner, start, userId],
+  );
+
+  const autoSaveAnnualDraft = useCallback(() => {
+    if (!online || pendingWrite.current) return;
+    void persistAnnualDraft(annualPage).then(
+      () => setDraftSaveFailed(false),
+      () => setDraftSaveFailed(true),
+    );
+  }, [annualPage, online, persistAnnualDraft]);
+
+  useLayoutEffect(() => {
+    if (!inAnnualFunnel) return;
+    const timer = setTimeout(autoSaveAnnualDraft, 400);
+    annualDraftTimer.current = timer;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') autoSaveAnnualDraft();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [autoSaveAnnualDraft, inAnnualFunnel]);
+
+  const leaveOrMove = useCallback(
+    (nextPage?: AnnualPageId) => {
+      if (pendingWrite.current) return;
+      if (!inAnnualFunnel) {
+        onClose();
+        return;
+      }
+      Keyboard.dismiss();
+      clearTimeout(annualDraftTimer.current);
+      void write(async () => {
+        try {
+          await persistAnnualDraft(nextPage ?? annualPage);
+          setDraftSaveFailed(false);
+          if (nextPage) {
+            setAnnualPage(nextPage);
+            scroll.current?.scrollTo({ y: 0, animated: false });
+          } else {
+            onClose();
+          }
+        } catch {
+          setDraftSaveFailed(true);
+          Alert.alert('회고를 저장하지 못했어요. 다시 시도해 주세요.');
+        }
+      });
+    },
+    [annualPage, inAnnualFunnel, onClose, persistAnnualDraft, write],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener(
+        'hardwareBackPress',
+        () => {
+          leaveOrMove();
+          return true;
+        },
+      );
+      return () => subscription.remove();
+    }, [leaveOrMove]),
+  );
 
   function save(complete: boolean) {
     if (pendingWrite.current || !online) return;
+    if (inAnnualFunnel) clearTimeout(annualDraftTimer.current);
     const draft = editAnswers ?? answers;
     const goalDraft = (
       editAnswers === null ? assessments : editAssessments
     ).map((goal) => ({ ...goal, note: goal.note.trim() }));
     if (complete && !draft.some((answer) => answer?.trim())) {
+      if (inAnnualFunnel) {
+        Keyboard.dismiss();
+        setAnnualPage(firstAnnualPage);
+        scroll.current?.scrollTo({ y: 0, animated: false });
+      }
       Alert.alert('회고를 한 줄 이상 적어 주세요.');
       return;
     }
@@ -284,8 +403,10 @@ function ReviewDetail({
       try {
         await requireRecordConnection(userId);
         if (cycle === 'year') {
-          await saveAnnualReview(owner, start, draft, goalDraft, complete);
+          await annualDraftWrite.current?.catch(() => undefined);
+          await saveAnnualReview(owner, start, draft, goalDraft, null);
           setAssessments(goalDraft);
+          setDraftSaveFailed(false);
         } else {
           const db = await getDatabase();
           await db.runAsync(
@@ -299,6 +420,10 @@ function ReviewDetail({
         setAnswers(draft);
         setDone(complete);
         setEditAnswers(null);
+        if (inAnnualFunnel) {
+          Keyboard.dismiss();
+          scroll.current?.scrollTo({ y: 0, animated: false });
+        }
         if (editAnswers === null) {
           Alert.alert(
             complete
@@ -309,6 +434,7 @@ function ReviewDetail({
           );
         }
       } catch {
+        if (inAnnualFunnel) setDraftSaveFailed(true);
         Alert.alert('회고를 저장하지 못했어요. 다시 시도해 주세요.');
       }
     });
@@ -333,7 +459,17 @@ function ReviewDetail({
           start,
         );
         setAssessments(nextAssessments);
-        setAnswers([]);
+        const emptyAnswers: string[] = [];
+        setAnswers(emptyAnswers);
+        if (cycle === 'year') {
+          savedAnnualDraft.current = {
+            page: firstAnnualPage,
+            answers: emptyAnswers,
+            assessments: nextAssessments,
+          };
+          setAnnualPage(firstAnnualPage);
+          setDraftSaveFailed(false);
+        }
         setDone(false);
         setDeleteStatus(undefined);
         if (archivedPeriod) onClose();
@@ -372,7 +508,7 @@ function ReviewDetail({
         ]
       : cycle === 'year'
         ? [
-            '나의 ' + start.slice(0, 4) + '년은…',
+            '나의 한 해는…',
             '오래도록 기억하고 싶은 순간',
             '크고 작은 선택을 돌아보세요.',
             '올해의 변화와 성장',
@@ -394,45 +530,62 @@ function ReviewDetail({
     visibleFields.push(...fields.filter((field) => !field.answered));
   }
   const goalDraft = editAnswers === null ? assessments : editAssessments;
-  const goalSection = cycle === 'year' && goalDraft.length > 0 && (
-    <View style={reviewStyles.goalSection}>
-      <GoalAssessments
-        goals={goalDraft}
-        reading={reading}
-        busy={busy}
-        onChange={(id, change) => {
-          if (pendingWrite.current || !online) return;
-          const update =
-            editAnswers === null ? setAssessments : setEditAssessments;
-          update((previous) =>
-            previous.map((goal) =>
-              goal.id === id ? { ...goal, ...change } : goal,
-            ),
-          );
-        }}
-      />
-    </View>
+  const renderGoalAssessments = (goals: GoalAssessment[]) => (
+    <GoalAssessments
+      goals={goals}
+      reading={reading}
+      busy={busy}
+      inFunnel={inAnnualFunnel}
+      onChange={(id, change) => {
+        if (pendingWrite.current || !online) return;
+        const update =
+          editAnswers === null ? setAssessments : setEditAssessments;
+        update((previous) =>
+          previous.map((goal) =>
+            goal.id === id ? { ...goal, ...change } : goal,
+          ),
+        );
+      }}
+    />
   );
-  const displayedSections = annualSections.filter(({ start }, section) => {
-    const end = annualSections[section + 1]?.start ?? fields.length;
-    return (
-      !reading ||
-      (start === 3 && Boolean(goalSection)) ||
-      fields.slice(start, end).some(({ answered }) => answered)
-    );
-  });
+  const annualSections = getAnnualSections(goalDraft.map(({ id }) => id));
+  const annualPages = annualSections.flatMap(({ pages }, sectionIndex) =>
+    pages.map((page, indexInSection) => ({
+      ...page,
+      sectionIndex,
+      indexInSection,
+    })),
+  );
+  const pageIndex = Math.max(
+    0,
+    annualPages.findIndex(({ id }) => id === annualPage),
+  );
+  const currentPage = annualPages[pageIndex];
+  const currentSection = annualSections[currentPage.sectionIndex];
+  const previousPage = annualPages[pageIndex - 1];
+  const nextPage = annualPages[pageIndex + 1];
+  const pageFields = !inAnnualFunnel
+    ? fields
+    : 'answerIndex' in currentPage
+      ? [fields[currentPage.answerIndex]]
+      : [];
 
-  function annualHeading(index: number) {
-    if (cycle !== 'year') return null;
-    const position = displayedSections.findIndex(
-      ({ start }) => start === index,
-    );
-    if (position < 0) return null;
+  function renderCompletedField({ prompt, index }: (typeof fields)[number]) {
     return (
-      <View style={position > 0 ? reviewStyles.annualSectionBreak : undefined}>
-        <Text style={styles.heading} accessibilityRole="header">
-          {displayedSections[position].title}
-        </Text>
+      <View key={prompt} style={reviewStyles.answer}>
+        {cycle !== 'week' && <Text style={styles.muted}>{prompt}</Text>}
+        <TextInput
+          multiline
+          scrollEnabled={false}
+          accessibilityLabel={reading ? undefined : prompt}
+          value={draft[index] ?? ''}
+          editable={!reading && !busy}
+          placeholder={hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'}
+          placeholderTextColor={color.muted}
+          underlineColorAndroid="transparent"
+          style={reviewStyles.completedInput}
+          onChangeText={(value) => changeAnswer(index, value)}
+        />
       </View>
     );
   }
@@ -467,15 +620,15 @@ function ReviewDetail({
       ))}
     </View>
   );
-  return (
-    <Page scrollRef={scroll}>
+  const detail = (
+    <Page scrollRef={scroll} modal={inAnnualFunnel}>
       <View style={reviewStyles.detailHeader}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="회고 목록으로 돌아가기"
           accessibilityState={{ disabled: busy }}
           disabled={busy}
-          onPress={onClose}
+          onPress={() => leaveOrMove()}
           style={({ pressed }) => [
             reviewStyles.back,
             (busy || pressed) && reviewStyles.pressed,
@@ -557,7 +710,7 @@ function ReviewDetail({
             </Pressable>
           )}
         </View>
-      ) : (
+      ) : inAnnualFunnel ? null : (
         <Text style={styles.muted}>{title}</Text>
       )}
       {status === 'loading' && (
@@ -583,41 +736,82 @@ function ReviewDetail({
                 }}
                 onDelete={() => setDeleteStatus('confirm')}
               />
-              {(cycle === 'year' ? fields : visibleFields).map(
-                ({ prompt, index, answered }) => (
-                  <Fragment key={prompt}>
-                    {annualHeading(index)}
-                    {(!reading || answered) && (
-                      <View style={reviewStyles.answer}>
-                        {cycle !== 'week' && (
-                          <Text style={styles.muted}>{prompt}</Text>
-                        )}
-                        <TextInput
-                          multiline
-                          scrollEnabled={false}
-                          accessibilityLabel={reading ? undefined : prompt}
-                          value={draft[index] ?? ''}
-                          editable={!reading && !busy}
-                          placeholder={
-                            hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'
-                          }
-                          placeholderTextColor={color.muted}
-                          underlineColorAndroid="transparent"
-                          style={reviewStyles.completedInput}
-                          onChangeText={(value) => changeAnswer(index, value)}
-                        />
+              {cycle === 'year'
+                ? annualSections.map(({ id, title, start, end }) => {
+                    const sectionFields = fields
+                      .slice(start, end)
+                      .filter(({ answered }) => !reading || answered);
+                    if (id !== 'goals' && !sectionFields.length) return null;
+                    return (
+                      <View key={id} style={reviewStyles.annualSectionBreak}>
+                        <Text style={styles.heading} accessibilityRole="header">
+                          {title}
+                        </Text>
+                        {id === 'goals'
+                          ? renderGoalAssessments(goalDraft)
+                          : sectionFields.map(renderCompletedField)}
                       </View>
-                    )}
-                    {index === 3 && goalSection}
-                  </Fragment>
-                ),
-              )}
+                    );
+                  })
+                : visibleFields.map(renderCompletedField)}
             </View>
           ) : (
-            prompts.map((prompt, index) => (
-              <View key={prompt} style={{ gap: 10 }}>
-                {annualHeading(index)}
-                <View style={styles.card}>
+            <>
+              {inAnnualFunnel && (
+                <View style={reviewStyles.annualStepHeader}>
+                  <View style={reviewStyles.annualProgressRow}>
+                    <Text
+                      style={styles.muted}
+                      accessibilityLabel={`전체 ${annualSections.length}단계 중 ${currentPage.sectionIndex + 1}단계, ${currentSection.pages.length}개 ${currentSection.id === 'goals' ? '목표' : '질문'} 중 ${currentPage.indexInSection + 1}번째`}
+                    >
+                      {currentPage.sectionIndex + 1} / {annualSections.length}
+                    </Text>
+                    <View
+                      style={reviewStyles.progressBar}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      {annualSections.map(({ id, pages }, index) => {
+                        const fraction =
+                          index < currentPage.sectionIndex
+                            ? 1
+                            : index === currentPage.sectionIndex
+                              ? (currentPage.indexInSection + 1) / pages.length
+                              : 0;
+                        return (
+                          <View key={id} style={reviewStyles.progressTrack}>
+                            <View
+                              style={[
+                                reviewStyles.progressFill,
+                                { width: `${fraction * 100}%` },
+                              ]}
+                            />
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                  <Text
+                    style={styles.heading}
+                    accessibilityRole="header"
+                    accessibilityLiveRegion="polite"
+                  >
+                    {currentSection.title}
+                  </Text>
+                </View>
+              )}
+              {inAnnualFunnel &&
+                'goalId' in currentPage &&
+                renderGoalAssessments(
+                  goalDraft.filter(({ id }) => id === currentPage.goalId),
+                )}
+              {pageFields.map(({ prompt, index }) => (
+                <View
+                  key={prompt}
+                  style={
+                    inAnnualFunnel ? reviewStyles.annualAnswer : styles.card
+                  }
+                >
                   <Text style={styles.body}>{prompt}</Text>
                   <TextInput
                     multiline
@@ -628,15 +822,17 @@ function ReviewDetail({
                       hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'
                     }
                     placeholderTextColor={color.muted}
-                    style={styles.input}
+                    style={[
+                      styles.input,
+                      inAnnualFunnel && reviewStyles.annualInput,
+                    ]}
                     onChangeText={(value) => changeAnswer(index, value)}
                   />
                 </View>
-                {index === 3 && goalSection}
-              </View>
-            ))
+              ))}
+            </>
           )}
-          {!reading && (
+          {!inAnnualFunnel && !reading && (
             <View
               style={
                 cycle !== 'week' && !done
@@ -664,13 +860,7 @@ function ReviewDetail({
               ) : (
                 <>
                   <Button
-                    label={
-                      cycle === 'week'
-                        ? '회고 저장'
-                        : cycle === 'month'
-                          ? '임시 저장'
-                          : '답변 저장'
-                    }
+                    label={cycle === 'week' ? '회고 저장' : '임시 저장'}
                     primary={cycle === 'week'}
                     fullWidth={cycle !== 'week'}
                     disabled={busy}
@@ -720,6 +910,67 @@ function ReviewDetail({
       )}
     </Page>
   );
+
+  if (!inAnnualFunnel) return detail;
+
+  return (
+    <Modal
+      visible={online}
+      presentationStyle="fullScreen"
+      onRequestClose={() => leaveOrMove()}
+    >
+      <GestureHandlerRootView
+        style={styles.safe}
+        onAccessibilityEscape={() => leaveOrMove()}
+      >
+        <KeyboardAvoidingView
+          style={styles.safe}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          {detail}
+          <SafeAreaView edges={['bottom', 'left', 'right']}>
+            <View style={[styles.content, reviewStyles.annualFooter]}>
+              {draftSaveFailed && (
+                <View style={styles.row}>
+                  <Text
+                    style={[styles.muted, reviewStyles.period]}
+                    accessibilityLiveRegion="polite"
+                  >
+                    회고를 저장하지 못했어요.
+                  </Text>
+                  <Button
+                    label="다시 시도"
+                    disabled={busy}
+                    onPress={autoSaveAnnualDraft}
+                  />
+                </View>
+              )}
+              <View style={styles.row}>
+                {previousPage && (
+                  <Button
+                    label="이전"
+                    disabled={busy}
+                    onPress={() => leaveOrMove(previousPage.id)}
+                  />
+                )}
+                <View style={reviewStyles.primaryAction}>
+                  <Button
+                    label={nextPage ? '다음' : '회고 완료'}
+                    primary
+                    fullWidth
+                    disabled={busy}
+                    onPress={() =>
+                      nextPage ? leaveOrMove(nextPage.id) : save(true)
+                    }
+                  />
+                </View>
+              </View>
+            </View>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
+    </Modal>
+  );
 }
 
 const reviewStyles = StyleSheet.create({
@@ -754,14 +1005,28 @@ const reviewStyles = StyleSheet.create({
     borderTopColor: color.line,
     marginTop: 16,
     paddingTop: 26,
+    gap: 14,
   },
-  goalSection: {
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: color.line,
-    marginVertical: 18,
-    paddingVertical: 28,
+  annualStepHeader: { gap: 6 },
+  annualAnswer: { gap: 10 },
+  annualInput: {
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#d6d3d1',
+    borderRadius: 12,
   },
+  annualProgressRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  progressBar: { flex: 1, flexDirection: 'row', gap: 4 },
+  progressTrack: {
+    flex: 1,
+    height: 5,
+    overflow: 'hidden',
+    borderRadius: 3,
+    backgroundColor: color.line,
+  },
+  progressFill: { height: '100%', borderRadius: 3, backgroundColor: color.ink },
+  annualFooter: { paddingTop: 10, paddingBottom: 12, gap: 8 },
+  primaryAction: { flex: 1 },
   diaryLink: {
     minHeight: 44,
     flexDirection: 'row',
