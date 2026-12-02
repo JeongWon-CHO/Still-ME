@@ -22,6 +22,7 @@ import {
   Pressable,
   type ScrollView,
   StyleSheet,
+  Text as NativeText,
   View,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -520,7 +521,7 @@ function ReviewDetail({
             `${month}월에 조금 더 익숙해지거나 잘하게 된 건 무엇인가요?`,
             `${month}월에 평소와 다르게 해본 일 중 뭐가 기억에 남나요?`,
             `${month}월에 이루고 싶었던 일을 위해 뭘 했나요?`,
-          ].map((prompt, index) => `Q${index + 1}. ${prompt}`)
+          ]
         : yearly;
   const hints =
     cycle === 'month'
@@ -548,6 +549,7 @@ function ReviewDetail({
   const draft = editAnswers ?? answers;
   const fields = prompts.map((prompt, index) => ({
     prompt,
+    prefix: cycle === 'month' ? `Q${index + 1}. ` : '',
     index,
     answered: Boolean(answers[index]?.trim()),
   }));
@@ -594,7 +596,19 @@ function ReviewDetail({
       ? [fields[currentPage.answerIndex]]
       : [];
 
-  function renderCompletedField({ prompt, index }: (typeof fields)[number]) {
+  function renderPrompt({ prompt, prefix }: (typeof fields)[number]) {
+    return (
+      <>
+        {prefix !== '' && (
+          <NativeText style={reviewStyles.questionNumber}>{prefix}</NativeText>
+        )}
+        {prompt}
+      </>
+    );
+  }
+
+  function renderCompletedField(field: (typeof fields)[number]) {
+    const { prompt, prefix, index } = field;
     const editingMonthly = cycle === 'month' && !reading;
     const value = draft[index] ?? '';
     const hint = hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.';
@@ -603,7 +617,7 @@ function ReviewDetail({
       <TextInput
         multiline
         scrollEnabled={false}
-        accessibilityLabel={reading ? undefined : prompt}
+        accessibilityLabel={reading ? undefined : prefix + prompt}
         accessibilityHint={showHint ? hint : undefined}
         value={value}
         editable={!reading && !busy}
@@ -628,7 +642,7 @@ function ReviewDetail({
           <Text
             style={editingMonthly ? reviewStyles.monthlyPrompt : styles.muted}
           >
-            {prompt}
+            {renderPrompt(field)}
           </Text>
         )}
         {editingMonthly ? (
@@ -895,28 +909,28 @@ function ReviewDetail({
                 renderGoalAssessments(
                   goalDraft.filter(({ id }) => id === currentPage.goalId),
                 )}
-              {pageFields.map(({ prompt, index }) => (
+              {pageFields.map((field) => (
                 <View
-                  key={prompt}
+                  key={field.prompt}
                   style={
                     inAnnualFunnel ? reviewStyles.annualAnswer : styles.card
                   }
                 >
-                  <Text style={styles.body}>{prompt}</Text>
+                  <Text style={styles.body}>{renderPrompt(field)}</Text>
                   <TextInput
                     multiline
-                    accessibilityLabel={prompt}
-                    value={draft[index] ?? ''}
+                    accessibilityLabel={field.prefix + field.prompt}
+                    value={draft[field.index] ?? ''}
                     editable={!busy}
                     placeholder={
-                      hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'
+                      hints[field.index] ?? '한 주를 돌아본 생각을 적어 보세요.'
                     }
                     placeholderTextColor={color.muted}
                     style={[
                       styles.input,
                       inAnnualFunnel && reviewStyles.outlinedInput,
                     ]}
-                    onChangeText={(value) => changeAnswer(index, value)}
+                    onChangeText={(value) => changeAnswer(field.index, value)}
                   />
                 </View>
               ))}
@@ -1176,6 +1190,7 @@ const reviewStyles = StyleSheet.create({
     backgroundColor: color.line,
   },
   monthlyPrompt: { ...styles.body, fontWeight: '500' },
+  questionNumber: { color: '#8B5E46' },
   monthlyInputFrame: {
     minHeight: 48,
     justifyContent: 'center',
