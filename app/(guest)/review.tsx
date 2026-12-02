@@ -239,6 +239,7 @@ function ReviewDetail({
       const key = `${owner}:${start}`;
       if (cycle === 'year' && annualLoadKey.current === key) return;
       let active = true;
+      setShowCompletionToast(false);
       setStatus('loading');
       async function load() {
         await pendingWrite.current;
@@ -446,20 +447,14 @@ function ReviewDetail({
         setDone(complete);
         setEditAnswers(null);
         if (inAnnualFunnel) {
-          Keyboard.dismiss();
           scroll.current?.scrollTo({ y: 0, animated: false });
         }
         if (editAnswers === null) {
-          if (inAnnualFunnel) {
+          if (complete) {
+            Keyboard.dismiss();
             setShowCompletionToast(true);
           } else {
-            Alert.alert(
-              complete
-                ? completionMessage
-                : cycle === 'month'
-                  ? '임시 저장했어요.'
-                  : '답변을 저장했어요.',
-            );
+            Alert.alert('임시 저장했어요.');
           }
         }
       } catch {
@@ -766,13 +761,25 @@ function ReviewDetail({
                 onDelete={() => setDeleteStatus('confirm')}
               />
               {cycle === 'year'
-                ? annualSections.map(({ id, title, start, end }) => {
-                    const sectionFields = fields
-                      .slice(start, end)
-                      .filter(({ answered }) => !reading || answered);
-                    if (id !== 'goals' && !sectionFields.length) return null;
-                    return (
-                      <View key={id} style={reviewStyles.annualSectionBreak}>
+                ? annualSections
+                    .flatMap(({ id, title, start, end }) => {
+                      const sectionFields = fields
+                        .slice(start, end)
+                        .filter(({ answered }) => !reading || answered);
+                      return id === 'goals' || sectionFields.length
+                        ? [{ id, title, sectionFields }]
+                        : [];
+                    })
+                    .map(({ id, title, sectionFields }, index) => (
+                      <View
+                        key={id}
+                        style={[
+                          reviewStyles.annualSection,
+                          index > 0
+                            ? reviewStyles.annualSectionBreak
+                            : reviewStyles.annualFirstSection,
+                        ]}
+                      >
                         <Text style={styles.heading} accessibilityRole="header">
                           {title}
                         </Text>
@@ -780,8 +787,7 @@ function ReviewDetail({
                           ? renderGoalAssessments(goalDraft)
                           : sectionFields.map(renderCompletedField)}
                       </View>
-                    );
-                  })
+                    ))
                 : visibleFields.map(renderCompletedField)}
             </View>
           ) : (
@@ -944,7 +950,7 @@ function ReviewDetail({
     return (
       <View style={styles.safe}>
         {detail}
-        {reading && showCompletionToast && (
+        {status === 'ready' && reading && showCompletionToast && (
           <View
             pointerEvents="none"
             style={[reviewStyles.toastPosition, { bottom: toastBottom }]}
@@ -1045,12 +1051,13 @@ const reviewStyles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 8,
   },
+  annualSection: { gap: 14 },
+  annualFirstSection: { marginTop: 8 },
   annualSectionBreak: {
     borderTopWidth: 1,
     borderTopColor: color.line,
     marginTop: 16,
     paddingTop: 26,
-    gap: 14,
   },
   annualStepHeader: { gap: 6 },
   annualAnswer: { gap: 10 },
