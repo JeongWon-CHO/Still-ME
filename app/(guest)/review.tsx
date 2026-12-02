@@ -73,14 +73,6 @@ import {
 } from '../../src/ui';
 import { useTodayDate } from '../../src/useTodayDate';
 
-const monthly = [
-  '이번 달을 한 문장으로 표현한다면?',
-  '이번 달 나를 가장 행복하게 했던 것은 무엇인가요?',
-  '이번 달 가장 힘들었던 일은 무엇인가요?',
-  '지난달의 나와 비교했을 때 달라진 점이 있나요?',
-  '요즘 가장 많은 생각을 차지하는 것은 무엇인가요?',
-  '다음 달에도 가져가고 싶은 것과 내려놓고 싶은 것은 무엇인가요?',
-];
 const yearly = [
   '올해를 한 문장으로 표현한다면?',
   '올해 가장 기억에 남는 순간은 무엇인가요?',
@@ -514,21 +506,29 @@ function ReviewDetail({
   }
 
   const title = reviewTitle(cycle, start, end);
+  const month = Number(start.slice(5, 7));
   const prompts =
     cycle === 'week'
       ? ['한 주를 돌아보며']
       : cycle === 'month'
-        ? monthly.map((prompt, index) => `Q${index + 1}. ${prompt}`)
+        ? [
+            `${month}월을 한 문장으로 표현한다면?`,
+            `${month}월에는 뭘 할 때 가장 행복했나요?`,
+            `${month}월에 가장 힘들었던 순간을 어떻게 보냈나요?`,
+            `${month}월에 조금 더 익숙해지거나 잘하게 된 건 무엇인가요?`,
+            `${month}월에 평소와 다르게 해본 일 중 뭐가 기억에 남나요?`,
+            `${month}월에 이루고 싶었던 일을 위해 뭘 했나요?`,
+          ].map((prompt, index) => `Q${index + 1}. ${prompt}`)
         : yearly;
   const hints =
     cycle === 'month'
       ? [
-          '나의 ' + Number(start.slice(5, 7)) + '월은…',
-          '사람, 장소, 경험, 사소한 일상 등',
-          '그때 어떤 감정을 느꼈나요?',
-          '생각, 습관, 관계, 일상의 변화',
-          '현재 관심사나 고민을 남겨 보세요.',
-          '새로운 한 달을 준비해 보세요.',
+          `나의 ${month}월은…`,
+          '산책, 좋아하는 사람과 보낸 시간 등',
+          '그때 했던 일이나 도움을 받은 일',
+          '전보다 수월해진 일이나 익숙해진 습관',
+          '새로 가본 곳이나 바꿔본 일상',
+          '목표를 위해 실제로 해본 일',
         ]
       : cycle === 'year'
         ? [
