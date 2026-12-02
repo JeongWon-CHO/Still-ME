@@ -506,6 +506,8 @@ function ReviewDetail({
   }
 
   const title = reviewTitle(cycle, start, end);
+  const showMonthOutsideCard = status !== 'ready' || !done;
+  const showDiaryLink = status === 'ready' && entries.length > 0;
   const month = Number(start.slice(5, 7));
   const prompts =
     cycle === 'week'
@@ -549,10 +551,8 @@ function ReviewDetail({
     index,
     answered: Boolean(answers[index]?.trim()),
   }));
-  const visibleFields = fields.filter((field) => field.answered);
-  if (!reading) {
-    visibleFields.push(...fields.filter((field) => !field.answered));
-  }
+  const answeredFields = fields.filter(({ answered }) => answered);
+  const unansweredFields = fields.filter(({ answered }) => !answered);
   const goalDraft = editAnswers === null ? assessments : editAssessments;
   const renderGoalAssessments = (goals: GoalAssessment[]) => (
     <GoalAssessments
@@ -595,6 +595,7 @@ function ReviewDetail({
       : [];
 
   function renderCompletedField({ prompt, index }: (typeof fields)[number]) {
+    const editingMonthly = cycle === 'month' && !reading;
     return (
       <View key={prompt} style={reviewStyles.answer}>
         {cycle !== 'week' && <Text style={styles.muted}>{prompt}</Text>}
@@ -607,7 +608,15 @@ function ReviewDetail({
           placeholder={hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'}
           placeholderTextColor={color.muted}
           underlineColorAndroid="transparent"
-          style={reviewStyles.completedInput}
+          style={
+            editingMonthly
+              ? [
+                  styles.body,
+                  reviewStyles.outlinedInput,
+                  reviewStyles.monthlyInput,
+                ]
+              : reviewStyles.completedInput
+          }
           onChangeText={(value) => changeAnswer(index, value)}
         />
       </View>
@@ -711,29 +720,33 @@ function ReviewDetail({
           <View style={reviewStyles.divider} />
         </View>
       ) : cycle === 'month' ? (
-        <View style={styles.row}>
-          <Text style={[styles.muted, reviewStyles.period]}>{title}</Text>
-          {status === 'ready' && entries.length > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                if (diaryListY.current !== null) {
-                  scroll.current?.scrollTo({
-                    y: Math.max(0, diaryListY.current - 12),
-                    animated: true,
-                  });
-                }
-              }}
-              style={({ pressed }) => [
-                reviewStyles.diaryLink,
-                pressed && reviewStyles.pressed,
-              ]}
-            >
-              <Text style={styles.muted}>관련 일기 보기</Text>
-              <ChevronDown color={color.muted} size={14} />
-            </Pressable>
-          )}
-        </View>
+        (showMonthOutsideCard || showDiaryLink) && (
+          <View style={styles.row}>
+            {showMonthOutsideCard && (
+              <Text style={[styles.muted, reviewStyles.period]}>{title}</Text>
+            )}
+            {showDiaryLink && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (diaryListY.current !== null) {
+                    scroll.current?.scrollTo({
+                      y: Math.max(0, diaryListY.current - 12),
+                      animated: true,
+                    });
+                  }
+                }}
+                style={({ pressed }) => [
+                  reviewStyles.diaryLink,
+                  pressed && reviewStyles.pressed,
+                ]}
+              >
+                <Text style={styles.muted}>관련 일기 보기</Text>
+                <ChevronDown color={color.muted} size={14} />
+              </Pressable>
+            )}
+          </View>
+        )
       ) : cycle === 'year' ? null : (
         <Text style={styles.muted}>{title}</Text>
       )}
@@ -760,35 +773,68 @@ function ReviewDetail({
                 }}
                 onDelete={() => setDeleteStatus('confirm')}
               />
-              {cycle === 'year'
-                ? annualSections
-                    .flatMap(({ id, title, start, end }) => {
-                      const sectionFields = fields
-                        .slice(start, end)
-                        .filter(({ answered }) => !reading || answered);
-                      return id === 'goals' || sectionFields.length
-                        ? [{ id, title, sectionFields }]
-                        : [];
-                    })
-                    .map(({ id, title, sectionFields }, index) => (
-                      <View
-                        key={id}
-                        style={[
-                          reviewStyles.annualSection,
-                          index > 0
-                            ? reviewStyles.annualSectionBreak
-                            : reviewStyles.annualFirstSection,
-                        ]}
-                      >
-                        <Text style={styles.heading} accessibilityRole="header">
-                          {title}
+              {cycle === 'year' ? (
+                annualSections
+                  .flatMap(({ id, title, start, end }) => {
+                    const sectionFields = fields
+                      .slice(start, end)
+                      .filter(({ answered }) => !reading || answered);
+                    return id === 'goals' || sectionFields.length
+                      ? [{ id, title, sectionFields }]
+                      : [];
+                  })
+                  .map(({ id, title, sectionFields }, index) => (
+                    <View
+                      key={id}
+                      style={[
+                        reviewStyles.annualSection,
+                        index > 0
+                          ? reviewStyles.annualSectionBreak
+                          : reviewStyles.annualFirstSection,
+                      ]}
+                    >
+                      <Text style={styles.heading} accessibilityRole="header">
+                        {title}
+                      </Text>
+                      {id === 'goals'
+                        ? renderGoalAssessments(goalDraft)
+                        : sectionFields.map(renderCompletedField)}
+                    </View>
+                  ))
+              ) : cycle === 'month' ? (
+                <View style={reviewStyles.monthlyQuestions}>
+                  {answeredFields.length > 0 && (
+                    <View style={reviewStyles.monthlyQuestionGroup}>
+                      {!reading && (
+                        <Text
+                          style={reviewStyles.questionGroupTitle}
+                          accessibilityRole="header"
+                        >
+                          작성한 답변
                         </Text>
-                        {id === 'goals'
-                          ? renderGoalAssessments(goalDraft)
-                          : sectionFields.map(renderCompletedField)}
+                      )}
+                      <View style={reviewStyles.monthlyQuestions}>
+                        {answeredFields.map(renderCompletedField)}
                       </View>
-                    ))
-                : visibleFields.map(renderCompletedField)}
+                    </View>
+                  )}
+                  {!reading && unansweredFields.length > 0 && (
+                    <View style={reviewStyles.monthlyQuestionGroup}>
+                      <Text
+                        style={reviewStyles.questionGroupTitle}
+                        accessibilityRole="header"
+                      >
+                        미작성 질문
+                      </Text>
+                      <View style={reviewStyles.monthlyQuestions}>
+                        {unansweredFields.map(renderCompletedField)}
+                      </View>
+                    </View>
+                  )}
+                </View>
+              ) : (
+                (reading ? answeredFields : fields).map(renderCompletedField)
+              )}
             </View>
           ) : (
             <>
@@ -859,7 +905,7 @@ function ReviewDetail({
                     placeholderTextColor={color.muted}
                     style={[
                       styles.input,
-                      inAnnualFunnel && reviewStyles.annualInput,
+                      inAnnualFunnel && reviewStyles.outlinedInput,
                     ]}
                     onChangeText={(value) => changeAnswer(index, value)}
                   />
@@ -1061,7 +1107,7 @@ const reviewStyles = StyleSheet.create({
   },
   annualStepHeader: { gap: 6 },
   annualAnswer: { gap: 10 },
-  annualInput: {
+  outlinedInput: {
     padding: 12,
     borderWidth: 1,
     borderColor: '#d6d3d1',
@@ -1097,6 +1143,7 @@ const reviewStyles = StyleSheet.create({
   },
   diaryLink: {
     minHeight: 44,
+    marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1113,6 +1160,10 @@ const reviewStyles = StyleSheet.create({
   stackedActions: { gap: 10 },
   centerActions: { justifyContent: 'center' },
   answer: { gap: 4 },
+  monthlyQuestions: { gap: 22 },
+  monthlyQuestionGroup: { gap: 10 },
+  questionGroupTitle: { ...styles.body, fontWeight: '600' },
+  monthlyInput: { minHeight: 64, textAlignVertical: 'top' },
   completedInput: {
     ...styles.body,
     padding: 0,
