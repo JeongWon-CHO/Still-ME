@@ -1,3 +1,4 @@
+import type { AnnualPageId } from '../review/annualSteps';
 import { getDatabase } from '../store';
 import type { Goal, GoalAssessment } from './rules';
 
@@ -60,23 +61,26 @@ export async function saveAnnualReview(
   period: string,
   answers: string[],
   assessments: GoalAssessment[],
-  complete: boolean,
+  draftStep: AnnualPageId | null,
 ) {
   const db = await getDatabase();
   const path = `$."${owner}"`;
   const data = JSON.stringify(assessments);
   await db.runAsync(
-    `INSERT INTO reviews (cycle, period, answers, done, goal_assessments)
-     VALUES ('year', ?, ?, ?, json_set('{}', ?, json(?)))
+    `INSERT INTO reviews (cycle, period, answers, done, goal_assessments, draft_step)
+     VALUES ('year', ?, ?, ?, json_set('{}', ?, json(?)), ?)
      ON CONFLICT (cycle, period) DO UPDATE SET
        answers = excluded.answers,
        done = excluded.done,
-       goal_assessments = json_set(reviews.goal_assessments, ?, json(?))`,
+       goal_assessments = json_set(reviews.goal_assessments, ?, json(?)),
+       draft_step = excluded.draft_step
+     WHERE reviews.done = 0 OR excluded.done = 1`,
     period,
     JSON.stringify(answers),
-    complete ? 1 : 0,
+    draftStep === null ? 1 : 0,
     path,
     data,
+    draftStep,
     path,
     data,
   );

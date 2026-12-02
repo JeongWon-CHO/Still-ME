@@ -15,6 +15,7 @@ export type Review = {
   period: string;
   answers: string;
   done: number;
+  draft_step: string | null;
 };
 
 export async function loadCompletedReviews() {
@@ -96,6 +97,14 @@ async function openDiary() {
           );
         }
         await db.execAsync('PRAGMA user_version = 7;');
+      });
+    }
+    if (user_version < 8) {
+      await db.withTransactionAsync(async () => {
+        await db.execAsync(`
+          ALTER TABLE reviews ADD COLUMN draft_step TEXT;
+          PRAGMA user_version = 8;
+        `);
       });
     }
     return db;

@@ -1,6 +1,12 @@
-import { ChevronDown, ChevronUp, Target } from 'lucide-react-native';
+import {
+  ChevronDown,
+  ChevronUp,
+  Flag,
+  Plus,
+  Target,
+} from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import {
   GestureDetector,
   useCompetingGestures,
@@ -134,11 +140,13 @@ export function GoalAssessments({
   goals,
   reading,
   busy,
+  inFunnel,
   onChange,
 }: {
   goals: GoalAssessment[];
   reading: boolean;
   busy: boolean;
+  inFunnel: boolean;
   onChange: (
     id: string,
     change: Partial<
@@ -153,9 +161,6 @@ export function GoalAssessments({
 
   return (
     <View style={sliderStyles.section}>
-      <Text style={styles.heading} accessibilityRole="header">
-        올해의 목표
-      </Text>
       {!reading && (
         <Text style={styles.body}>올해 세운 목표를 얼마나 달성했나요?</Text>
       )}
@@ -165,6 +170,7 @@ export function GoalAssessments({
           goal={goal}
           reading={reading}
           busy={busy}
+          inFunnel={inFunnel}
           onChange={onChange}
         />
       ))}
@@ -176,14 +182,18 @@ function Assessment({
   goal,
   reading,
   busy,
+  inFunnel,
   onChange,
 }: {
   goal: GoalAssessment;
   reading: boolean;
   busy: boolean;
+  inFunnel: boolean;
   onChange: Parameters<typeof GoalAssessments>[0]['onChange'];
 }) {
   const [showOriginal, setShowOriginal] = useState(false);
+  const [noteOpened, setNoteOpened] = useState<boolean>();
+  const showNote = !inFunnel || (noteOpened ?? Boolean(goal.note.trim()));
   const { criterion, percent, actualCount } = goal;
   const outcome = goalOutcome(goal);
   const outcomes: GoalOutcome[] =
@@ -194,7 +204,8 @@ function Assessment({
     criterion?.kind === 'once'
       ? { ...outcomeLabels, achieved: '해냈어요', missed: '아직 못 했어요' }
       : outcomeLabels;
-  const hasOriginal = goal.title !== goal.originalTitle;
+  const hasOriginal = !inFunnel && goal.title !== goal.originalTitle;
+  const GoalIcon = inFunnel ? Flag : Target;
   const result =
     criterion?.kind === 'count'
       ? percent !== null && actualCount != null
@@ -215,38 +226,53 @@ function Assessment({
   }
 
   return (
-    <View style={styles.card}>
-      <View style={sliderStyles.goalHeading}>
-        <Target size={18} color={color.ink} accessible={false} />
-        <Text style={sliderStyles.goalTitle}>{goal.title}</Text>
-      </View>
-      {(criterion || goal.dropped || hasOriginal) && (
-        <View style={sliderStyles.metadata}>
-          {criterion && (
-            <Text style={styles.muted}>{goalCriterionLabel(criterion)}</Text>
-          )}
-          {goal.dropped && <Text style={styles.muted}>내려놓음</Text>}
-          {hasOriginal && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="초기 목표"
-              accessibilityState={{ expanded: showOriginal }}
-              onPress={() => setShowOriginal((value) => !value)}
-              style={sliderStyles.originalButton}
-            >
-              <Text style={styles.muted}>초기 목표</Text>
-              {showOriginal ? (
-                <ChevronUp size={14} color={color.muted} accessible={false} />
-              ) : (
-                <ChevronDown size={14} color={color.muted} accessible={false} />
-              )}
-            </Pressable>
-          )}
+    <View style={inFunnel ? sliderStyles.funnelGoal : styles.card}>
+      <View
+        style={inFunnel ? sliderStyles.goalCallout : sliderStyles.goalSummary}
+      >
+        <View style={sliderStyles.goalHeading}>
+          <GoalIcon size={18} color={color.ink} accessible={false} />
+          <Text
+            style={[
+              sliderStyles.goalTitle,
+              !inFunnel && sliderStyles.recordGoalTitle,
+            ]}
+          >
+            {goal.title}
+          </Text>
         </View>
-      )}
-      {showOriginal && (
-        <Text style={sliderStyles.originalText}>{goal.originalTitle}</Text>
-      )}
+        {(criterion || goal.dropped || hasOriginal) && (
+          <View style={sliderStyles.metadata}>
+            {criterion && (
+              <Text style={styles.muted}>{goalCriterionLabel(criterion)}</Text>
+            )}
+            {goal.dropped && <Text style={styles.muted}>내려놓음</Text>}
+            {hasOriginal && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="초기 목표"
+                accessibilityState={{ expanded: showOriginal }}
+                onPress={() => setShowOriginal((value) => !value)}
+                style={sliderStyles.originalButton}
+              >
+                <Text style={styles.muted}>초기 목표</Text>
+                {showOriginal ? (
+                  <ChevronUp size={14} color={color.muted} accessible={false} />
+                ) : (
+                  <ChevronDown
+                    size={14}
+                    color={color.muted}
+                    accessible={false}
+                  />
+                )}
+              </Pressable>
+            )}
+          </View>
+        )}
+        {hasOriginal && showOriginal && (
+          <Text style={sliderStyles.originalText}>{goal.originalTitle}</Text>
+        )}
+      </View>
       {reading ? (
         <>
           {result && <Text style={styles.body}>{result}</Text>}
@@ -314,17 +340,37 @@ function Assessment({
             </>
           )}
           <View style={sliderStyles.noteField}>
-            <Text style={styles.body}>목표 메모 (선택)</Text>
-            <TextInput
-              accessibilityLabel={`${goal.title} 목표 메모 (선택)`}
-              placeholder="느낀 점이나 기억할 일을 적어보세요."
-              placeholderTextColor={color.muted}
-              editable={!busy}
-              multiline
-              style={sliderStyles.note}
-              value={goal.note}
-              onChangeText={(note) => onChange(goal.id, { note })}
-            />
+            {inFunnel ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy, expanded: showNote }}
+                disabled={busy}
+                onPress={() => {
+                  if (showNote) Keyboard.dismiss();
+                  setNoteOpened(!showNote);
+                }}
+                style={sliderStyles.addNote}
+              >
+                <Plus size={16} color={color.muted} accessible={false} />
+                <Text style={styles.muted}>메모 남기기 (선택)</Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.body}>목표 메모 (선택)</Text>
+            )}
+            {showNote && (
+              <TextInput
+                accessibilityLabel={`${goal.title} ${inFunnel ? '메모 남기기' : '목표 메모'} (선택)`}
+                placeholder="느낀 점이나 기억할 일을 적어보세요."
+                placeholderTextColor={color.muted}
+                editable={!busy}
+                multiline
+                autoFocus={inFunnel && noteOpened === true}
+                onFocus={inFunnel ? () => setNoteOpened(true) : undefined}
+                style={[sliderStyles.note, inFunnel && sliderStyles.funnelNote]}
+                value={goal.note}
+                onChangeText={(note) => onChange(goal.id, { note })}
+              />
+            )}
           </View>
         </>
       )}
@@ -333,8 +379,21 @@ function Assessment({
 }
 
 const sliderStyles = StyleSheet.create({
+  funnelGoal: { gap: 10, paddingTop: 4 },
+  funnelNote: { borderColor: '#d6d3d1', minHeight: 92 },
+  goalSummary: { gap: 10 },
+  goalCallout: {
+    gap: 2,
+    marginVertical: 6,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.pale,
+  },
   goalHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  goalTitle: { ...styles.body, flex: 1, fontWeight: '600' },
+  goalTitle: { ...styles.body, flex: 1 },
+  recordGoalTitle: { fontWeight: '600' },
   choices: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -390,6 +449,13 @@ const sliderStyles = StyleSheet.create({
     borderLeftColor: color.line,
   },
   noteField: { gap: 6, marginTop: 6 },
+  addNote: {
+    minHeight: 44,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   note: {
     ...styles.body,
     minHeight: 76,
