@@ -4,12 +4,14 @@ import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import {
   type ComponentRef,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   AppState,
   BackHandler,
@@ -60,7 +62,15 @@ import {
 import { reviewTitle, reviewTitles } from '../../src/review/labels';
 import { ReviewHome } from '../../src/review/ReviewHome';
 import { Entry, getDatabase, Review } from '../../src/store';
-import { Button, color, Page, styles, Text, TextInput } from '../../src/ui';
+import {
+  Button,
+  color,
+  Page,
+  styles,
+  Text,
+  TextInput,
+  useTabContentBottomPadding,
+} from '../../src/ui';
 import { useTodayDate } from '../../src/useTodayDate';
 
 const monthly = [
@@ -82,6 +92,8 @@ const yearly = [
   '내년에는 어떤 사람이 되고 싶나요?',
   '1년 뒤의 나에게 편지를 남겨 주세요.',
 ];
+const completionMessage = '회고를 완료했어요.';
+
 type AnnualDraft = {
   page: AnnualPageId;
   answers: string[];
@@ -185,6 +197,8 @@ function ReviewDetail({
     'loading',
   );
   const [busy, setBusy] = useState(false);
+  const [showCompletionToast, setShowCompletionToast] = useState(false);
+  const toastBottom = useTabContentBottomPadding() - 48;
   const pendingWrite = useRef<Promise<void> | null>(null);
   const [annualPage, setAnnualPage] = useState<AnnualPageId>(firstAnnualPage);
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
@@ -200,6 +214,17 @@ function ReviewDetail({
   const reading = done && editAnswers === null;
   const inAnnualFunnel = cycle === 'year' && !done && status === 'ready';
   const contextBelow = Boolean(archivedPeriod) || cycle === 'month';
+
+  useEffect(() => {
+    if (!showCompletionToast) return;
+    if (Platform.OS === 'ios') {
+      AccessibilityInfo.announceForAccessibilityWithOptions(completionMessage, {
+        queue: true,
+      });
+    }
+    const timeout = setTimeout(() => setShowCompletionToast(false), 3000);
+    return () => clearTimeout(timeout);
+  }, [showCompletionToast]);
 
   const { start, end } = archivedPeriod
     ? { start: archivedPeriod, end: reviewEnd(archivedPeriod, cycle) }
@@ -425,13 +450,17 @@ function ReviewDetail({
           scroll.current?.scrollTo({ y: 0, animated: false });
         }
         if (editAnswers === null) {
-          Alert.alert(
-            complete
-              ? '회고를 완료했어요.'
-              : cycle === 'month'
-                ? '임시 저장했어요.'
-                : '답변을 저장했어요.',
-          );
+          if (inAnnualFunnel) {
+            setShowCompletionToast(true);
+          } else {
+            Alert.alert(
+              complete
+                ? completionMessage
+                : cycle === 'month'
+                  ? '임시 저장했어요.'
+                  : '답변을 저장했어요.',
+            );
+          }
         }
       } catch {
         if (inAnnualFunnel) setDraftSaveFailed(true);
@@ -710,7 +739,7 @@ function ReviewDetail({
             </Pressable>
           )}
         </View>
-      ) : inAnnualFunnel ? null : (
+      ) : cycle === 'year' ? null : (
         <Text style={styles.muted}>{title}</Text>
       )}
       {status === 'loading' && (
@@ -911,7 +940,23 @@ function ReviewDetail({
     </Page>
   );
 
-  if (!inAnnualFunnel) return detail;
+  if (!inAnnualFunnel) {
+    return (
+      <View style={styles.safe}>
+        {detail}
+        {reading && showCompletionToast && (
+          <View
+            pointerEvents="none"
+            style={[reviewStyles.toastPosition, { bottom: toastBottom }]}
+          >
+            <Text accessibilityLiveRegion="polite" style={reviewStyles.toast}>
+              {completionMessage}
+            </Text>
+          </View>
+        )}
+      </View>
+    );
+  }
 
   return (
     <Modal
@@ -1027,6 +1072,22 @@ const reviewStyles = StyleSheet.create({
   progressFill: { height: '100%', borderRadius: 3, backgroundColor: color.ink },
   annualFooter: { paddingTop: 10, paddingBottom: 12, gap: 8 },
   primaryAction: { flex: 1 },
+  toastPosition: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    alignItems: 'center',
+  },
+  toast: {
+    ...styles.muted,
+    color: color.white,
+    backgroundColor: color.ink,
+    textAlign: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
   diaryLink: {
     minHeight: 44,
     flexDirection: 'row',
