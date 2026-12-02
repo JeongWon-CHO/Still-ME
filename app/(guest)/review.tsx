@@ -596,29 +596,59 @@ function ReviewDetail({
 
   function renderCompletedField({ prompt, index }: (typeof fields)[number]) {
     const editingMonthly = cycle === 'month' && !reading;
+    const value = draft[index] ?? '';
+    const hint = hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.';
+    const showHint = editingMonthly && value.length === 0;
+    const input = (
+      <TextInput
+        multiline
+        scrollEnabled={false}
+        accessibilityLabel={reading ? undefined : prompt}
+        accessibilityHint={showHint ? hint : undefined}
+        value={value}
+        editable={!reading && !busy}
+        placeholder={editingMonthly ? undefined : hint}
+        placeholderTextColor={color.muted}
+        underlineColorAndroid="transparent"
+        style={
+          editingMonthly
+            ? [
+                styles.body,
+                reviewStyles.monthlyInput,
+                showHint && StyleSheet.absoluteFill,
+              ]
+            : reviewStyles.completedInput
+        }
+        onChangeText={(text) => changeAnswer(index, text)}
+      />
+    );
     return (
       <View key={prompt} style={reviewStyles.answer}>
-        {cycle !== 'week' && <Text style={styles.muted}>{prompt}</Text>}
-        <TextInput
-          multiline
-          scrollEnabled={false}
-          accessibilityLabel={reading ? undefined : prompt}
-          value={draft[index] ?? ''}
-          editable={!reading && !busy}
-          placeholder={hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'}
-          placeholderTextColor={color.muted}
-          underlineColorAndroid="transparent"
-          style={
-            editingMonthly
-              ? [
-                  styles.body,
-                  reviewStyles.outlinedInput,
-                  reviewStyles.monthlyInput,
-                ]
-              : reviewStyles.completedInput
-          }
-          onChangeText={(value) => changeAnswer(index, value)}
-        />
+        {cycle !== 'week' && (
+          <Text
+            style={editingMonthly ? reviewStyles.monthlyPrompt : styles.muted}
+          >
+            {prompt}
+          </Text>
+        )}
+        {editingMonthly ? (
+          <View
+            style={[reviewStyles.outlinedInput, reviewStyles.monthlyInputFrame]}
+          >
+            {showHint && (
+              <Text
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.muted, reviewStyles.monthlyPlaceholder]}
+              >
+                {hint}
+              </Text>
+            )}
+            {input}
+          </View>
+        ) : (
+          input
+        )}
       </View>
     );
   }
@@ -803,34 +833,13 @@ function ReviewDetail({
                   ))
               ) : cycle === 'month' ? (
                 <View style={reviewStyles.monthlyQuestions}>
-                  {answeredFields.length > 0 && (
-                    <View style={reviewStyles.monthlyQuestionGroup}>
-                      {!reading && (
-                        <Text
-                          style={reviewStyles.questionGroupTitle}
-                          accessibilityRole="header"
-                        >
-                          작성한 답변
-                        </Text>
-                      )}
-                      <View style={reviewStyles.monthlyQuestions}>
-                        {answeredFields.map(renderCompletedField)}
-                      </View>
-                    </View>
-                  )}
-                  {!reading && unansweredFields.length > 0 && (
-                    <View style={reviewStyles.monthlyQuestionGroup}>
-                      <Text
-                        style={reviewStyles.questionGroupTitle}
-                        accessibilityRole="header"
-                      >
-                        미작성 질문
-                      </Text>
-                      <View style={reviewStyles.monthlyQuestions}>
-                        {unansweredFields.map(renderCompletedField)}
-                      </View>
-                    </View>
-                  )}
+                  {answeredFields.map(renderCompletedField)}
+                  {!reading &&
+                    answeredFields.length > 0 &&
+                    unansweredFields.length > 0 && (
+                      <View style={reviewStyles.monthlyQuestionDivider} />
+                    )}
+                  {!reading && unansweredFields.map(renderCompletedField)}
                 </View>
               ) : (
                 (reading ? answeredFields : fields).map(renderCompletedField)
@@ -1161,9 +1170,26 @@ const reviewStyles = StyleSheet.create({
   centerActions: { justifyContent: 'center' },
   answer: { gap: 4 },
   monthlyQuestions: { gap: 22 },
-  monthlyQuestionGroup: { gap: 10 },
-  questionGroupTitle: { ...styles.body, fontWeight: '600' },
-  monthlyInput: { minHeight: 64, textAlignVertical: 'top' },
+  monthlyQuestionDivider: {
+    height: 1,
+    marginVertical: 8,
+    backgroundColor: color.line,
+  },
+  monthlyPrompt: { ...styles.body, fontWeight: '500' },
+  monthlyInputFrame: {
+    minHeight: 48,
+    justifyContent: 'center',
+    padding: 0,
+  },
+  monthlyInput: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    // The iOS multiline input draws the text below the visual center.
+    paddingTop: Platform.OS === 'ios' ? 7 : 10,
+    paddingBottom: Platform.OS === 'ios' ? 13 : 10,
+    textAlignVertical: 'top',
+  },
+  monthlyPlaceholder: { paddingHorizontal: 12, paddingVertical: 8 },
   completedInput: {
     ...styles.body,
     padding: 0,
