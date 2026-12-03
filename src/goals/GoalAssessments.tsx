@@ -1,10 +1,4 @@
-import {
-  ChevronDown,
-  ChevronUp,
-  Flag,
-  Plus,
-  Target,
-} from 'lucide-react-native';
+import { Flag, Plus, Target } from 'lucide-react-native';
 import { useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -164,13 +158,14 @@ export function GoalAssessments({
       {!reading && (
         <Text style={styles.body}>올해 세운 목표를 얼마나 달성했나요?</Text>
       )}
-      {goals.map((goal) => (
+      {goals.map((goal, index) => (
         <Assessment
           key={goal.id}
           goal={goal}
           reading={reading}
           busy={busy}
           inFunnel={inFunnel}
+          separated={!inFunnel && index > 0}
           onChange={onChange}
         />
       ))}
@@ -183,15 +178,16 @@ function Assessment({
   reading,
   busy,
   inFunnel,
+  separated,
   onChange,
 }: {
   goal: GoalAssessment;
   reading: boolean;
   busy: boolean;
   inFunnel: boolean;
+  separated: boolean;
   onChange: Parameters<typeof GoalAssessments>[0]['onChange'];
 }) {
-  const [showOriginal, setShowOriginal] = useState(false);
   const [noteOpened, setNoteOpened] = useState<boolean>();
   const showNote = !inFunnel || (noteOpened ?? Boolean(goal.note.trim()));
   const { criterion, percent, actualCount } = goal;
@@ -204,7 +200,6 @@ function Assessment({
     criterion?.kind === 'once'
       ? { ...outcomeLabels, achieved: '해냈어요', missed: '아직 못 했어요' }
       : outcomeLabels;
-  const hasOriginal = !inFunnel && goal.title !== goal.originalTitle;
   const GoalIcon = inFunnel ? Flag : Target;
   const result =
     criterion?.kind === 'count'
@@ -226,13 +221,19 @@ function Assessment({
   }
 
   return (
-    <View style={inFunnel ? sliderStyles.funnelGoal : styles.card}>
+    <View
+      style={[
+        inFunnel ? sliderStyles.funnelGoal : sliderStyles.recordGoal,
+        separated && sliderStyles.goalDivider,
+      ]}
+    >
       <View
         style={inFunnel ? sliderStyles.goalCallout : sliderStyles.goalSummary}
       >
         <View style={sliderStyles.goalHeading}>
           <GoalIcon size={18} color={color.ink} accessible={false} />
           <Text
+            accessibilityRole="header"
             style={[
               sliderStyles.goalTitle,
               !inFunnel && sliderStyles.recordGoalTitle,
@@ -241,36 +242,13 @@ function Assessment({
             {goal.title}
           </Text>
         </View>
-        {(criterion || goal.dropped || hasOriginal) && (
+        {(criterion || goal.dropped) && (
           <View style={sliderStyles.metadata}>
             {criterion && (
               <Text style={styles.muted}>{goalCriterionLabel(criterion)}</Text>
             )}
             {goal.dropped && <Text style={styles.muted}>내려놓음</Text>}
-            {hasOriginal && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="초기 목표"
-                accessibilityState={{ expanded: showOriginal }}
-                onPress={() => setShowOriginal((value) => !value)}
-                style={sliderStyles.originalButton}
-              >
-                <Text style={styles.muted}>초기 목표</Text>
-                {showOriginal ? (
-                  <ChevronUp size={14} color={color.muted} accessible={false} />
-                ) : (
-                  <ChevronDown
-                    size={14}
-                    color={color.muted}
-                    accessible={false}
-                  />
-                )}
-              </Pressable>
-            )}
           </View>
-        )}
-        {hasOriginal && showOriginal && (
-          <Text style={sliderStyles.originalText}>{goal.originalTitle}</Text>
         )}
       </View>
       {reading ? (
@@ -381,7 +359,14 @@ function Assessment({
 const sliderStyles = StyleSheet.create({
   funnelGoal: { gap: 10, paddingTop: 4 },
   funnelNote: { borderColor: '#d6d3d1', minHeight: 92 },
-  goalSummary: { gap: 10 },
+  recordGoal: { gap: 10 },
+  goalDivider: {
+    borderTopWidth: 1,
+    borderTopColor: color.line,
+    marginTop: 8,
+    paddingTop: 18,
+  },
+  goalSummary: { gap: 2 },
   goalCallout: {
     gap: 2,
     marginVertical: 6,
@@ -435,18 +420,6 @@ const sliderStyles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     columnGap: 12,
-  },
-  originalButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    minHeight: 44,
-  },
-  originalText: {
-    ...styles.muted,
-    paddingLeft: 10,
-    borderLeftWidth: 2,
-    borderLeftColor: color.line,
   },
   noteField: { gap: 6, marginTop: 6 },
   addNote: {
