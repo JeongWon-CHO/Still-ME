@@ -117,7 +117,6 @@ export function RecordConnection({
       )}
       {!online && (
         <Page modal={Boolean(onBack)} topInset={topInset}>
-          {onBack && <Button label="뒤로" onPress={onBack} />}
           {status === 'checking' ? (
             <ActivityIndicator
               color={color.ink}
@@ -125,6 +124,7 @@ export function RecordConnection({
             />
           ) : (
             <>
+              {onBack && <Button label="뒤로" onPress={onBack} />}
               <Text style={styles.body}>{connectionMessage}</Text>
               <Button label="다시 시도" onPress={() => retry.current?.()} />
             </>

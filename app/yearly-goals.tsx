@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Ellipsis, Plus } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import { useAuth } from '../src/auth/AuthProvider';
 import { dateLabel, dayKey, fromKey } from '../src/dates';
 import { Dialog } from '../src/Dialog';
@@ -32,8 +33,17 @@ import { useTodayDate } from '../src/useTodayDate';
 
 export default function YearlyGoals() {
   const router = useRouter();
-  const { checkIn } = useLocalSearchParams<{ checkIn?: string }>();
+  const { checkIn, year: requestedYear } = useLocalSearchParams<{
+    checkIn?: string;
+    year?: string;
+  }>();
   const today = fromKey(useTodayDate());
+  const { currentYear, nextYear } = goalSeason(today);
+  const [year] = useState(() =>
+    nextYear !== undefined && requestedYear === String(nextYear)
+      ? nextYear
+      : currentYear,
+  );
   const { session } = useAuth();
   const userId = session?.user.id;
   const back = () => {
@@ -43,7 +53,7 @@ export default function YearlyGoals() {
   return (
     <RecordConnection key={userId ?? 'guest'} onBack={back}>
       <Goals
-        key={today.getFullYear()}
+        year={year}
         today={today}
         userId={userId}
         startCheckIn={checkIn === '1'}
@@ -57,20 +67,25 @@ type Action =
   { type: 'edit'; goal?: Goal } | { type: 'menu' | 'delete'; goal: Goal };
 
 function Goals({
+  year,
   today,
   userId,
   startCheckIn,
   onBack,
 }: {
+  year: number;
   today: Date;
   userId?: string;
   startCheckIn: boolean;
   onBack: () => void;
 }) {
   const online = useRecordOnline();
-  const year = today.getFullYear();
   const owner = userId ?? 'guest';
-  const { midyear, title } = goalSeason(today);
+  const { currentYear, midyear: checkInSeason } = goalSeason(today);
+  const midyear = year === currentYear && checkInSeason;
+  const upcoming = year > currentYear;
+  const title = year === currentYear ? '올해의 목표' : `${year}년 목표`;
+  const pastBefore = Math.min(year, currentYear);
   const [data, setData] = useState<GoalYear>();
   const [glowChange, setGlowChange] = useState<GlowChange>();
   const [error, setError] = useState(false);
@@ -99,7 +114,7 @@ function Goals({
       .catch(() => {
         if (active) setError(true);
       });
-    void loadPastGoalYears(owner, year)
+    void loadPastGoalYears(owner, pastBefore)
       .then((years) => {
         if (active) setHasPast(years.length > 0);
       })
@@ -109,7 +124,7 @@ function Goals({
     return () => {
       active = false;
     };
-  }, [attempt, owner, year]);
+  }, [attempt, owner, pastBefore, year]);
 
   async function save(next: GoalYear, after: () => void) {
     if (pending.current || !online) return;
@@ -156,13 +171,13 @@ function Goals({
   async function showPast() {
     try {
       await requireRecordConnection(userId);
-      setPast(await loadPastGoalYears(owner, year));
+      setPast(await loadPastGoalYears(owner, pastBefore));
     } catch {
       Alert.alert('지난 목표를 불러오지 못했어요.');
     }
   }
 
-  const backLabel = past ? '올해의 목표로 돌아가기' : '뒤로 가기';
+  const backLabel = past ? `${title}로 돌아가기` : '뒤로 가기';
   const goalCount = data?.goals.length ?? 0;
   const canCheckIn = midyear && data && (data.goals.length > 0 || data.checkIn);
 
@@ -183,12 +198,12 @@ function Goals({
         >
           <ChevronLeft color={color.ink} size={22} />
         </Pressable>
-        {(past || !goalCount) && (
-          <Text style={goalStyles.screenTitle} accessibilityRole="header">
-            {past ? '지난 목표' : title}
-          </Text>
-        )}
       </View>
+      {past && (
+        <Text style={styles.heading} accessibilityRole="header">
+          지난 목표
+        </Text>
+      )}
       {past ? (
         past.length > 0 ? (
           past.map((record) => (
@@ -245,27 +260,61 @@ function Goals({
           {data && (
             <>
               <View style={goalStyles.hero}>
-                <Text
-                  style={[
-                    goalStyles.headline,
-                    goalCount > 0 && goalStyles.centered,
-                  ]}
-                  accessibilityRole="header"
-                >
+                <Text style={goalStyles.headline} accessibilityRole="header">
                   {checkingIn && midyear
                     ? '지금도 이어가고 싶은 목표가 있나요?'
-                    : goalCount
-                      ? '잘 지키고 있나요?'
-                      : '올해 해보고 싶은 일이 있나요?'}
+                    : upcoming
+                      ? '내년에 해보고 싶은 일이 있나요?'
+                      : goalCount
+                        ? '잘 지키고 있나요?'
+                        : '올해 해보고 싶은 일이 있나요?'}
                 </Text>
                 <View style={goalStyles.glowSpace}>
-                  <GoalGlow
-                    goals={data.goals}
-                    change={glowChange}
-                    active={online}
-                  />
+                  {goalCount > 0 ? (
+                    <GoalGlow
+                      goals={data.goals}
+                      change={glowChange}
+                      active={online}
+                    />
+                  ) : (
+                    <View style={goalStyles.emptyGlowSpace}>
+                      <View style={goalStyles.emptyGlow}>
+                        <View
+                          pointerEvents="none"
+                          style={StyleSheet.absoluteFill}
+                          accessibilityElementsHidden
+                          importantForAccessibility="no-hide-descendants"
+                        >
+                          <Svg width="100%" height="100%" viewBox="0 0 194 194">
+                            <Circle
+                              cx={97}
+                              cy={97}
+                              r={96}
+                              fill="none"
+                              stroke={color.muted}
+                              strokeOpacity={0.5}
+                              strokeDasharray="4 5"
+                            />
+                          </Svg>
+                        </View>
+                      </View>
+                    </View>
+                  )}
                 </View>
               </View>
+              {goalCount === 0 && (
+                <View style={goalStyles.firstGoalArea}>
+                  <View style={goalStyles.firstGoalButton}>
+                    <Button
+                      label="첫 목표 추가"
+                      primary
+                      fullWidth
+                      disabled={busy}
+                      onPress={() => openEdit()}
+                    />
+                  </View>
+                </View>
+              )}
               {goalCount > 0 && (
                 <View style={styles.row}>
                   <Text
@@ -314,17 +363,6 @@ function Goals({
                   </Pressable>
                 </View>
               ))}
-              {!goalCount && (
-                <View style={goalStyles.composer}>
-                  <Button
-                    label="첫 목표 추가"
-                    primary
-                    fullWidth
-                    disabled={busy}
-                    onPress={() => openEdit()}
-                  />
-                </View>
-              )}
               {checkingIn && midyear ? (
                 <View style={styles.card}>
                   <Text style={styles.body}>점검 메모 (선택)</Text>
@@ -383,6 +421,7 @@ function Goals({
       {action?.type === 'edit' && data && (
         <GoalEditorScreen
           goal={action.goal}
+          upcoming={upcoming}
           visible={online}
           busy={busy}
           onClose={() => {
@@ -475,13 +514,9 @@ function CheckInSummary({
 
 const goalStyles = StyleSheet.create({
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
     marginTop: -10,
   },
   back: { marginLeft: -18 },
-  screenTitle: { ...styles.muted, color: color.ink, fontWeight: '500' },
   hero: { gap: 14 },
   headline: {
     color: color.ink,
@@ -489,9 +524,22 @@ const goalStyles = StyleSheet.create({
     lineHeight: 33,
     letterSpacing: -0.7,
     fontWeight: '600',
+    textAlign: 'center',
   },
-  centered: { textAlign: 'center' },
   glowSpace: { flexGrow: 1, justifyContent: 'center', paddingVertical: 10 },
+  emptyGlowSpace: { alignItems: 'center', paddingVertical: 26 },
+  emptyGlow: {
+    width: 194,
+    maxWidth: '100%',
+    aspectRatio: 1,
+  },
+  firstGoalArea: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingBottom: 44,
+  },
+  firstGoalButton: { width: 160, maxWidth: '100%' },
   addGoal: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -504,7 +552,6 @@ const goalStyles = StyleSheet.create({
   addGoalLabel: { ...styles.muted, color: color.white, fontWeight: '500' },
   pressed: { opacity: 0.65 },
   goalRow: { paddingVertical: 6, paddingRight: 8 },
-  composer: { gap: 12, marginTop: 'auto' },
   icon: {
     width: 44,
     height: 44,

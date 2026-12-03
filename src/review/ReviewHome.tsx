@@ -6,7 +6,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Cycle, reviewEnd, reviewPeriod } from '../dates';
 import { GoalShortcut } from '../goals/GoalShortcut';
 import { useRecordOnline } from '../goals/RecordConnection';
-import { goalSeason } from '../goals/rules';
 import { loadCompletedReviews } from '../store';
 import { Button, color, styles, Text, useTabContentBottomPadding } from '../ui';
 import { reviewTitle, reviewTitles } from './labels';
@@ -99,7 +98,7 @@ export function ReviewHome({ today, visible, onOpen }: Props) {
         ListHeaderComponent={
           <View style={homeStyles.header}>
             <View style={homeStyles.shortcuts}>
-              {goalSeason(today).inReview && <GoalShortcut today={today} />}
+              <GoalShortcut today={today} />
               {(Object.keys(reviewTitles) as Cycle[])
                 .filter((cycle) => reviewPeriod(today, cycle).available)
                 .map((cycle) => {

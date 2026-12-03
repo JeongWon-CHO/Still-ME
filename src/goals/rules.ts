@@ -61,12 +61,11 @@ export function goalCountResult(value: string, target: number) {
 
 export function goalSeason(today: Date) {
   const month = today.getMonth();
-  const year = today.getFullYear();
+  const currentYear = today.getFullYear();
   return {
-    inReview: month < 2,
+    currentYear,
+    nextYear: month === 11 ? currentYear + 1 : undefined,
     midyear: month >= 5 && month <= 10,
-    title:
-      month === 0 || month === 11 ? `${year}년 올해의 목표` : '올해의 목표',
   };
 }
 

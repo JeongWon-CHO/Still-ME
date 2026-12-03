@@ -30,12 +30,14 @@ const criteria = [
 
 export function GoalEditorScreen({
   goal,
+  upcoming,
   visible,
   busy,
   onClose,
   onSave,
 }: {
   goal?: Goal;
+  upcoming: boolean;
   visible: boolean;
   busy: boolean;
   onClose: () => void;
@@ -59,6 +61,7 @@ export function GoalEditorScreen({
   const amount = requiresTarget ? Number(targets[kind]) : 0;
   const canSave =
     !busy && Boolean(title.trim()) && (!requiresTarget || amount > 0);
+  const titleLabel = upcoming ? '내년에 해보고 싶은 일' : '올해 해보고 싶은 일';
 
   function submit() {
     if (!canSave) return;
@@ -116,9 +119,9 @@ export function GoalEditorScreen({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[editorStyles.column, editorStyles.content]}
           >
-            <Text style={styles.body}>올해 해보고 싶은 일</Text>
+            <Text style={styles.body}>{titleLabel}</Text>
             <TextInput
-              accessibilityLabel="올해 해보고 싶은 일"
+              accessibilityLabel={titleLabel}
               placeholder="예. 혼자 해외여행 가기"
               placeholderTextColor={color.muted}
               value={title}
@@ -148,7 +151,7 @@ export function GoalEditorScreen({
                 <View style={editorStyles.measure}>
                   <Text style={styles.muted}>
                     {kind === 'count'
-                      ? '올해 목표 횟수와 단위'
+                      ? '연간 목표 횟수와 단위'
                       : '매주 목표 횟수'}
                   </Text>
                   <View
