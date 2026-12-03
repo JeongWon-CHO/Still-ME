@@ -22,6 +22,7 @@ import {
   Pressable,
   type ScrollView,
   StyleSheet,
+  Text as NativeText,
   View,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -73,21 +74,13 @@ import {
 } from '../../src/ui';
 import { useTodayDate } from '../../src/useTodayDate';
 
-const monthly = [
-  '이번 달을 한 문장으로 표현한다면?',
-  '이번 달 나를 가장 행복하게 했던 것은 무엇인가요?',
-  '이번 달 가장 힘들었던 일은 무엇인가요?',
-  '지난달의 나와 비교했을 때 달라진 점이 있나요?',
-  '요즘 가장 많은 생각을 차지하는 것은 무엇인가요?',
-  '다음 달에도 가져가고 싶은 것과 내려놓고 싶은 것은 무엇인가요?',
-];
 const yearly = [
   '올해를 한 문장으로 표현한다면?',
   '올해 가장 기억에 남는 순간은 무엇인가요?',
-  '올해 가장 잘했다고 생각하는 선택은 무엇인가요?',
-  '1년 전의 나와 비교했을 때 무엇이 달라졌나요?',
+  '올해 ‘하길 잘했다’ 싶은 일이 있나요?',
+  '1년 전의 나와 비교했을 때, 어떤 점에서 성장했다고 느끼나요?',
   '올해를 함께해 준 소중한 사람은 누구인가요?',
-  '지금 나에게 가장 중요한 것은 무엇인가요?',
+  '올해 바쁜 와중에도 시간을 내서 챙긴 건 뭐였나요?',
   '올해의 나에게 해주고 싶은 말은 무엇인가요?',
   '내년에는 어떤 사람이 되고 싶나요?',
   '1년 뒤의 나에게 편지를 남겨 주세요.',
@@ -514,30 +507,40 @@ function ReviewDetail({
   }
 
   const title = reviewTitle(cycle, start, end);
+  const showMonthOutsideCard = status !== 'ready' || !done;
+  const showDiaryLink = status === 'ready' && entries.length > 0;
+  const month = Number(start.slice(5, 7));
   const prompts =
     cycle === 'week'
       ? ['한 주를 돌아보며']
       : cycle === 'month'
-        ? monthly.map((prompt, index) => `Q${index + 1}. ${prompt}`)
+        ? [
+            `${month}월을 한 문장으로 표현한다면?`,
+            `${month}월에는 뭘 할 때 가장 행복했나요?`,
+            `${month}월에 가장 힘들었던 순간을 어떻게 보냈나요?`,
+            `${month}월에 조금 더 익숙해지거나 잘하게 된 건 무엇인가요?`,
+            `${month}월에 평소와 다르게 해본 일 중 뭐가 기억에 남나요?`,
+            `${month}월에 이루고 싶었던 일을 위해 뭘 했나요?`,
+          ]
         : yearly;
   const hints =
     cycle === 'month'
       ? [
-          '나의 ' + Number(start.slice(5, 7)) + '월은…',
-          '사람, 장소, 경험, 사소한 일상 등',
-          '그때 어떤 감정을 느꼈나요?',
-          '생각, 습관, 관계, 일상의 변화',
-          '현재 관심사나 고민을 남겨 보세요.',
-          '새로운 한 달을 준비해 보세요.',
+          `나의 ${month}월은…`,
+          '산책, 좋아하는 사람과 보낸 시간 등',
+          '그때 했던 일이나 도움을 받은 일',
+          '전보다 수월해진 일이나 익숙해진 습관',
+          '새로 가본 곳이나 바꿔본 일상',
+          '목표를 위해 실제로 해본 일',
         ]
       : cycle === 'year'
         ? [
             '나의 한 해는…',
             '오래도록 기억하고 싶은 순간',
-            '크고 작은 선택을 돌아보세요.',
-            '올해의 변화와 성장',
+            '먼저 연락한 일이나 미뤄뒀다가 해본 일',
+            '예전보다 편하게 내 의견을 말한 순간',
             '고마운 사람과 그 이유',
-            '현재의 가치관과 삶의 우선순위',
+            '잠깐이라도 산책한 시간이나 가족에게 안부를 전한 일',
             '수고한 자신에게 전하는 이야기',
             '이루고 싶은 것, 닮고 싶은 모습',
             '안녕, ' + (Number(start.slice(0, 4)) + 1) + '년의 나야.',
@@ -546,13 +549,12 @@ function ReviewDetail({
   const draft = editAnswers ?? answers;
   const fields = prompts.map((prompt, index) => ({
     prompt,
+    prefix: cycle === 'week' ? '' : `Q${index + 1}. `,
     index,
     answered: Boolean(answers[index]?.trim()),
   }));
-  const visibleFields = fields.filter((field) => field.answered);
-  if (!reading) {
-    visibleFields.push(...fields.filter((field) => !field.answered));
-  }
+  const answeredFields = fields.filter(({ answered }) => answered);
+  const unansweredFields = fields.filter(({ answered }) => !answered);
   const goalDraft = editAnswers === null ? assessments : editAssessments;
   const renderGoalAssessments = (goals: GoalAssessment[]) => (
     <GoalAssessments
@@ -594,22 +596,76 @@ function ReviewDetail({
       ? [fields[currentPage.answerIndex]]
       : [];
 
-  function renderCompletedField({ prompt, index }: (typeof fields)[number]) {
+  function renderPrompt({ prompt, prefix }: (typeof fields)[number]) {
+    return (
+      <>
+        {prefix !== '' && (
+          <NativeText style={reviewStyles.questionNumber}>{prefix}</NativeText>
+        )}
+        {prompt}
+      </>
+    );
+  }
+
+  function renderCompletedField(field: (typeof fields)[number]) {
+    const { prompt, prefix, index } = field;
+    const editingQuestion = cycle !== 'week' && !reading;
+    const value = draft[index] ?? '';
+    const hint = hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.';
+    const showHint = editingQuestion && value.length === 0;
+    const input = (
+      <TextInput
+        multiline
+        scrollEnabled={false}
+        accessibilityLabel={reading ? undefined : prefix + prompt}
+        accessibilityHint={showHint ? hint : undefined}
+        value={value}
+        editable={!reading && !busy}
+        placeholder={editingQuestion ? undefined : hint}
+        placeholderTextColor={color.muted}
+        underlineColorAndroid="transparent"
+        style={
+          editingQuestion
+            ? [
+                styles.body,
+                reviewStyles.questionInput,
+                showHint && StyleSheet.absoluteFill,
+              ]
+            : reviewStyles.completedInput
+        }
+        onChangeText={(text) => changeAnswer(index, text)}
+      />
+    );
     return (
       <View key={prompt} style={reviewStyles.answer}>
-        {cycle !== 'week' && <Text style={styles.muted}>{prompt}</Text>}
-        <TextInput
-          multiline
-          scrollEnabled={false}
-          accessibilityLabel={reading ? undefined : prompt}
-          value={draft[index] ?? ''}
-          editable={!reading && !busy}
-          placeholder={hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'}
-          placeholderTextColor={color.muted}
-          underlineColorAndroid="transparent"
-          style={reviewStyles.completedInput}
-          onChangeText={(value) => changeAnswer(index, value)}
-        />
+        {cycle !== 'week' && (
+          <Text
+            style={editingQuestion ? reviewStyles.questionPrompt : styles.muted}
+          >
+            {renderPrompt(field)}
+          </Text>
+        )}
+        {editingQuestion ? (
+          <View
+            style={[
+              reviewStyles.outlinedInput,
+              reviewStyles.questionInputFrame,
+            ]}
+          >
+            {showHint && (
+              <Text
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                style={[styles.muted, reviewStyles.questionPlaceholder]}
+              >
+                {hint}
+              </Text>
+            )}
+            {input}
+          </View>
+        ) : (
+          input
+        )}
       </View>
     );
   }
@@ -711,29 +767,33 @@ function ReviewDetail({
           <View style={reviewStyles.divider} />
         </View>
       ) : cycle === 'month' ? (
-        <View style={styles.row}>
-          <Text style={[styles.muted, reviewStyles.period]}>{title}</Text>
-          {status === 'ready' && entries.length > 0 && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                if (diaryListY.current !== null) {
-                  scroll.current?.scrollTo({
-                    y: Math.max(0, diaryListY.current - 12),
-                    animated: true,
-                  });
-                }
-              }}
-              style={({ pressed }) => [
-                reviewStyles.diaryLink,
-                pressed && reviewStyles.pressed,
-              ]}
-            >
-              <Text style={styles.muted}>관련 일기 보기</Text>
-              <ChevronDown color={color.muted} size={14} />
-            </Pressable>
-          )}
-        </View>
+        (showMonthOutsideCard || showDiaryLink) && (
+          <View style={styles.row}>
+            {showMonthOutsideCard && (
+              <Text style={[styles.muted, reviewStyles.period]}>{title}</Text>
+            )}
+            {showDiaryLink && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (diaryListY.current !== null) {
+                    scroll.current?.scrollTo({
+                      y: Math.max(0, diaryListY.current - 12),
+                      animated: true,
+                    });
+                  }
+                }}
+                style={({ pressed }) => [
+                  reviewStyles.diaryLink,
+                  pressed && reviewStyles.pressed,
+                ]}
+              >
+                <Text style={styles.muted}>관련 일기 보기</Text>
+                <ChevronDown color={color.muted} size={14} />
+              </Pressable>
+            )}
+          </View>
+        )
       ) : cycle === 'year' ? null : (
         <Text style={styles.muted}>{title}</Text>
       )}
@@ -760,35 +820,47 @@ function ReviewDetail({
                 }}
                 onDelete={() => setDeleteStatus('confirm')}
               />
-              {cycle === 'year'
-                ? annualSections
-                    .flatMap(({ id, title, start, end }) => {
-                      const sectionFields = fields
-                        .slice(start, end)
-                        .filter(({ answered }) => !reading || answered);
-                      return id === 'goals' || sectionFields.length
-                        ? [{ id, title, sectionFields }]
-                        : [];
-                    })
-                    .map(({ id, title, sectionFields }, index) => (
-                      <View
-                        key={id}
-                        style={[
-                          reviewStyles.annualSection,
-                          index > 0
-                            ? reviewStyles.annualSectionBreak
-                            : reviewStyles.annualFirstSection,
-                        ]}
-                      >
-                        <Text style={styles.heading} accessibilityRole="header">
-                          {title}
-                        </Text>
-                        {id === 'goals'
-                          ? renderGoalAssessments(goalDraft)
-                          : sectionFields.map(renderCompletedField)}
-                      </View>
-                    ))
-                : visibleFields.map(renderCompletedField)}
+              {cycle === 'year' ? (
+                annualSections
+                  .flatMap(({ id, title, start, end }) => {
+                    const sectionFields = fields
+                      .slice(start, end)
+                      .filter(({ answered }) => !reading || answered);
+                    return id === 'goals' || sectionFields.length
+                      ? [{ id, title, sectionFields }]
+                      : [];
+                  })
+                  .map(({ id, title, sectionFields }, index) => (
+                    <View
+                      key={id}
+                      style={[
+                        reviewStyles.annualSection,
+                        index > 0
+                          ? reviewStyles.annualSectionBreak
+                          : reviewStyles.annualFirstSection,
+                      ]}
+                    >
+                      <Text style={styles.heading} accessibilityRole="header">
+                        {title}
+                      </Text>
+                      {id === 'goals'
+                        ? renderGoalAssessments(goalDraft)
+                        : sectionFields.map(renderCompletedField)}
+                    </View>
+                  ))
+              ) : cycle === 'month' ? (
+                <View style={reviewStyles.monthlyQuestions}>
+                  {answeredFields.map(renderCompletedField)}
+                  {!reading &&
+                    answeredFields.length > 0 &&
+                    unansweredFields.length > 0 && (
+                      <View style={reviewStyles.monthlyQuestionDivider} />
+                    )}
+                  {!reading && unansweredFields.map(renderCompletedField)}
+                </View>
+              ) : (
+                (reading ? answeredFields : fields).map(renderCompletedField)
+              )}
             </View>
           ) : (
             <>
@@ -840,28 +912,28 @@ function ReviewDetail({
                 renderGoalAssessments(
                   goalDraft.filter(({ id }) => id === currentPage.goalId),
                 )}
-              {pageFields.map(({ prompt, index }) => (
+              {pageFields.map((field) => (
                 <View
-                  key={prompt}
+                  key={field.prompt}
                   style={
                     inAnnualFunnel ? reviewStyles.annualAnswer : styles.card
                   }
                 >
-                  <Text style={styles.body}>{prompt}</Text>
+                  <Text style={styles.body}>{renderPrompt(field)}</Text>
                   <TextInput
                     multiline
-                    accessibilityLabel={prompt}
-                    value={draft[index] ?? ''}
+                    accessibilityLabel={field.prefix + field.prompt}
+                    value={draft[field.index] ?? ''}
                     editable={!busy}
                     placeholder={
-                      hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.'
+                      hints[field.index] ?? '한 주를 돌아본 생각을 적어 보세요.'
                     }
                     placeholderTextColor={color.muted}
                     style={[
                       styles.input,
-                      inAnnualFunnel && reviewStyles.annualInput,
+                      inAnnualFunnel && reviewStyles.outlinedInput,
                     ]}
-                    onChangeText={(value) => changeAnswer(index, value)}
+                    onChangeText={(value) => changeAnswer(field.index, value)}
                   />
                 </View>
               ))}
@@ -1061,7 +1133,7 @@ const reviewStyles = StyleSheet.create({
   },
   annualStepHeader: { gap: 6 },
   annualAnswer: { gap: 10 },
-  annualInput: {
+  outlinedInput: {
     padding: 12,
     borderWidth: 1,
     borderColor: '#d6d3d1',
@@ -1097,6 +1169,7 @@ const reviewStyles = StyleSheet.create({
   },
   diaryLink: {
     minHeight: 44,
+    marginLeft: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1113,6 +1186,28 @@ const reviewStyles = StyleSheet.create({
   stackedActions: { gap: 10 },
   centerActions: { justifyContent: 'center' },
   answer: { gap: 4 },
+  monthlyQuestions: { gap: 22 },
+  monthlyQuestionDivider: {
+    height: 1,
+    marginVertical: 8,
+    backgroundColor: color.line,
+  },
+  questionPrompt: { ...styles.body, fontWeight: '500' },
+  questionNumber: { color: '#8B5E46' },
+  questionInputFrame: {
+    minHeight: 48,
+    justifyContent: 'center',
+    padding: 0,
+  },
+  questionInput: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    // The iOS multiline input draws the text below the visual center.
+    paddingTop: Platform.OS === 'ios' ? 7 : 10,
+    paddingBottom: Platform.OS === 'ios' ? 13 : 10,
+    textAlignVertical: 'top',
+  },
+  questionPlaceholder: { paddingHorizontal: 12, paddingVertical: 8 },
   completedInput: {
     ...styles.body,
     padding: 0,
