@@ -77,10 +77,10 @@ import { useTodayDate } from '../../src/useTodayDate';
 const yearly = [
   '올해를 한 문장으로 표현한다면?',
   '올해 가장 기억에 남는 순간은 무엇인가요?',
-  '올해 가장 잘했다고 생각하는 선택은 무엇인가요?',
-  '1년 전의 나와 비교했을 때 무엇이 달라졌나요?',
+  '올해 ‘하길 잘했다’ 싶은 일이 있나요?',
+  '1년 전의 나와 비교했을 때, 어떤 점에서 성장했다고 느끼나요?',
   '올해를 함께해 준 소중한 사람은 누구인가요?',
-  '지금 나에게 가장 중요한 것은 무엇인가요?',
+  '올해 바쁜 와중에도 시간을 내서 챙긴 건 뭐였나요?',
   '올해의 나에게 해주고 싶은 말은 무엇인가요?',
   '내년에는 어떤 사람이 되고 싶나요?',
   '1년 뒤의 나에게 편지를 남겨 주세요.',
@@ -537,10 +537,10 @@ function ReviewDetail({
         ? [
             '나의 한 해는…',
             '오래도록 기억하고 싶은 순간',
-            '크고 작은 선택을 돌아보세요.',
-            '올해의 변화와 성장',
+            '먼저 연락한 일이나 미뤄뒀다가 해본 일',
+            '예전보다 편하게 내 의견을 말한 순간',
             '고마운 사람과 그 이유',
-            '현재의 가치관과 삶의 우선순위',
+            '잠깐이라도 산책한 시간이나 가족에게 안부를 전한 일',
             '수고한 자신에게 전하는 이야기',
             '이루고 싶은 것, 닮고 싶은 모습',
             '안녕, ' + (Number(start.slice(0, 4)) + 1) + '년의 나야.',
@@ -549,7 +549,7 @@ function ReviewDetail({
   const draft = editAnswers ?? answers;
   const fields = prompts.map((prompt, index) => ({
     prompt,
-    prefix: cycle === 'month' ? `Q${index + 1}. ` : '',
+    prefix: cycle === 'week' ? '' : `Q${index + 1}. `,
     index,
     answered: Boolean(answers[index]?.trim()),
   }));
@@ -609,10 +609,10 @@ function ReviewDetail({
 
   function renderCompletedField(field: (typeof fields)[number]) {
     const { prompt, prefix, index } = field;
-    const editingMonthly = cycle === 'month' && !reading;
+    const editingQuestion = cycle !== 'week' && !reading;
     const value = draft[index] ?? '';
     const hint = hints[index] ?? '한 주를 돌아본 생각을 적어 보세요.';
-    const showHint = editingMonthly && value.length === 0;
+    const showHint = editingQuestion && value.length === 0;
     const input = (
       <TextInput
         multiline
@@ -621,14 +621,14 @@ function ReviewDetail({
         accessibilityHint={showHint ? hint : undefined}
         value={value}
         editable={!reading && !busy}
-        placeholder={editingMonthly ? undefined : hint}
+        placeholder={editingQuestion ? undefined : hint}
         placeholderTextColor={color.muted}
         underlineColorAndroid="transparent"
         style={
-          editingMonthly
+          editingQuestion
             ? [
                 styles.body,
-                reviewStyles.monthlyInput,
+                reviewStyles.questionInput,
                 showHint && StyleSheet.absoluteFill,
               ]
             : reviewStyles.completedInput
@@ -640,20 +640,23 @@ function ReviewDetail({
       <View key={prompt} style={reviewStyles.answer}>
         {cycle !== 'week' && (
           <Text
-            style={editingMonthly ? reviewStyles.monthlyPrompt : styles.muted}
+            style={editingQuestion ? reviewStyles.questionPrompt : styles.muted}
           >
             {renderPrompt(field)}
           </Text>
         )}
-        {editingMonthly ? (
+        {editingQuestion ? (
           <View
-            style={[reviewStyles.outlinedInput, reviewStyles.monthlyInputFrame]}
+            style={[
+              reviewStyles.outlinedInput,
+              reviewStyles.questionInputFrame,
+            ]}
           >
             {showHint && (
               <Text
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
-                style={[styles.muted, reviewStyles.monthlyPlaceholder]}
+                style={[styles.muted, reviewStyles.questionPlaceholder]}
               >
                 {hint}
               </Text>
@@ -1189,14 +1192,14 @@ const reviewStyles = StyleSheet.create({
     marginVertical: 8,
     backgroundColor: color.line,
   },
-  monthlyPrompt: { ...styles.body, fontWeight: '500' },
+  questionPrompt: { ...styles.body, fontWeight: '500' },
   questionNumber: { color: '#8B5E46' },
-  monthlyInputFrame: {
+  questionInputFrame: {
     minHeight: 48,
     justifyContent: 'center',
     padding: 0,
   },
-  monthlyInput: {
+  questionInput: {
     minHeight: 46,
     paddingHorizontal: 12,
     // The iOS multiline input draws the text below the visual center.
@@ -1204,7 +1207,7 @@ const reviewStyles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 13 : 10,
     textAlignVertical: 'top',
   },
-  monthlyPlaceholder: { paddingHorizontal: 12, paddingVertical: 8 },
+  questionPlaceholder: { paddingHorizontal: 12, paddingVertical: 8 },
   completedInput: {
     ...styles.body,
     padding: 0,
