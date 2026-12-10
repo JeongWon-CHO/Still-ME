@@ -4,6 +4,7 @@ import {
   type NetworkState,
 } from 'expo-network';
 import { useFocusEffect } from 'expo-router';
+import { ChevronLeft, WifiOff } from 'lucide-react-native';
 import {
   createContext,
   type ReactNode,
@@ -13,7 +14,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useAuth } from '../auth/AuthProvider';
 import { supabase } from '../auth/supabase';
 import { Button, color, Page, Text, styles } from '../ui';
@@ -116,7 +123,7 @@ export function RecordConnection({
         </View>
       )}
       {!online && (
-        <Page modal={Boolean(onBack)} topInset={topInset}>
+        <Page modal={Boolean(onBack)} topInset={topInset} fill>
           {status === 'checking' ? (
             <ActivityIndicator
               color={color.ink}
@@ -124,9 +131,41 @@ export function RecordConnection({
             />
           ) : (
             <>
-              {onBack && <Button label="뒤로" onPress={onBack} />}
-              <Text style={styles.body}>{connectionMessage}</Text>
-              <Button label="다시 시도" onPress={() => retry.current?.()} />
+              {onBack && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="뒤로 가기"
+                  onPress={onBack}
+                  style={connectionStyles.back}
+                >
+                  <ChevronLeft size={22} color={color.ink} accessible={false} />
+                </Pressable>
+              )}
+              <View style={connectionStyles.spaceAbove} />
+              <View style={connectionStyles.notice}>
+                <WifiOff size={28} color={color.muted} accessible={false} />
+                <View style={connectionStyles.message}>
+                  <Text
+                    accessibilityRole="header"
+                    accessibilityLiveRegion="polite"
+                    style={[styles.heading, connectionStyles.centered]}
+                  >
+                    지금은 연결할 수 없어요
+                  </Text>
+                  <Text style={[styles.muted, connectionStyles.centered]}>
+                    인터넷 연결을 확인한 뒤 다시 시도해 주세요.
+                  </Text>
+                </View>
+                <View style={connectionStyles.retry}>
+                  <Button
+                    label="다시 시도"
+                    primary
+                    fullWidth
+                    onPress={() => retry.current?.()}
+                  />
+                </View>
+              </View>
+              <View style={connectionStyles.spaceBelow} />
             </>
           )}
         </Page>
@@ -135,4 +174,21 @@ export function RecordConnection({
   );
 }
 
-const connectionStyles = StyleSheet.create({ hidden: { display: 'none' } });
+const connectionStyles = StyleSheet.create({
+  hidden: { display: 'none' },
+  back: {
+    alignSelf: 'flex-start',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 44,
+    height: 44,
+    marginTop: -10,
+    marginLeft: -18,
+  },
+  spaceAbove: { flexGrow: 1 },
+  spaceBelow: { flexGrow: 5 },
+  notice: { alignItems: 'center', gap: 14 },
+  message: { gap: 6 },
+  centered: { textAlign: 'center' },
+  retry: { width: 132, maxWidth: '100%', marginTop: 24 },
+});
