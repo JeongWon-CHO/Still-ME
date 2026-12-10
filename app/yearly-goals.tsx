@@ -271,11 +271,14 @@ function Goals({
                 </Text>
                 <View style={goalStyles.glowSpace}>
                   {goalCount > 0 ? (
-                    <GoalGlow
-                      goals={data.goals}
-                      change={glowChange}
-                      active={online}
-                    />
+                    <>
+                      <Text style={goalStyles.orbLabel}>소망의 구</Text>
+                      <GoalGlow
+                        goals={data.goals}
+                        change={glowChange}
+                        active={online}
+                      />
+                    </>
                   ) : (
                     <View style={goalStyles.emptyGlowSpace}>
                       <View style={goalStyles.emptyGlow}>
@@ -309,6 +312,7 @@ function Goals({
                       label="첫 목표 추가"
                       primary
                       fullWidth
+                      size="large"
                       disabled={busy}
                       onPress={() => openEdit()}
                     />
@@ -527,6 +531,7 @@ const goalStyles = StyleSheet.create({
     textAlign: 'center',
   },
   glowSpace: { flexGrow: 1, justifyContent: 'center', paddingVertical: 10 },
+  orbLabel: { ...styles.muted, textAlign: 'center', top: 10 },
   emptyGlowSpace: { alignItems: 'center', paddingVertical: 26 },
   emptyGlow: {
     width: 194,
@@ -539,7 +544,7 @@ const goalStyles = StyleSheet.create({
     justifyContent: 'center',
     paddingBottom: 44,
   },
-  firstGoalButton: { width: 160, maxWidth: '100%' },
+  firstGoalButton: { width: 180, maxWidth: '100%' },
   addGoal: {
     flexDirection: 'row',
     alignItems: 'center',
