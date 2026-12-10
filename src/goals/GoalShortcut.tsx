@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ChevronRight } from 'lucide-react-native';
+import { ChevronRight, Sparkle } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useAuth } from '../auth/AuthProvider';
 import { color, styles, Text } from '../ui';
 import { useRecordOnline } from './RecordConnection';
@@ -25,8 +25,8 @@ export function GoalShortcut({ today }: { today: Date }) {
   const showCheckIn = midyear && current?.hasGoals && !current.hasCheckIn;
   const title = nextYear
     ? current
-      ? `⭐️ ${nextYear}년 목표 ${current.hasGoals ? '보기' : '세우기'}`
-      : `⭐️ ${nextYear}년 목표`
+      ? `${nextYear}년 목표 ${current.hasGoals ? '보기' : '세우기'}`
+      : `${nextYear}년 목표`
     : '올해의 목표';
 
   useFocusEffect(
@@ -68,10 +68,25 @@ export function GoalShortcut({ today }: { today: Date }) {
       style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}
     >
       <View style={styles.row}>
-        <Text style={styles.body}>{title}</Text>
+        <View style={shortcutStyles.label}>
+          {nextYear && (
+            <Sparkle
+              size={17}
+              color="#F9CA12"
+              fill="#FFE36B"
+              accessible={false}
+            />
+          )}
+          <Text style={[styles.body, shortcutStyles.title]}>{title}</Text>
+        </View>
         <ChevronRight size={17} color={color.muted} accessible={false} />
       </View>
       {showCheckIn && <Text style={styles.muted}>중간 점검하기</Text>}
     </Pressable>
   );
 }
+
+const shortcutStyles = StyleSheet.create({
+  label: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  title: { flexShrink: 1 },
+});
