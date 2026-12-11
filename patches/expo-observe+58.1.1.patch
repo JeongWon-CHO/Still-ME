@@ -1,0 +1,142 @@
+diff --git a/node_modules/expo-observe/ios/OpenTelemetry.swift b/node_modules/expo-observe/ios/OpenTelemetry.swift
+--- a/node_modules/expo-observe/ios/OpenTelemetry.swift
++++ b/node_modules/expo-observe/ios/OpenTelemetry.swift
+@@ -283,6 +283,41 @@
+   }
+ }
+
++// Error messages and paths can contain private journal data. Export only diagnostic fields.
++private let nativeCrashAttributeKeys: Set<String> = [
++  "exception.stacktrace",
++  "expo.crash.binary_uuids",
++  "expo.crash.exception_type_code",
++  "expo.crash.exception_code",
++  "expo.crash.signal_number",
++]
++
++private func privateErrorAttributes(_ values: [String: Any], isNative: Bool) -> [String: Any] {
++  let type = isNative ? "NativeCrash" : "JavaScriptError"
++  var result: [String: Any] = [
++    "exception.type": type,
++    "exception.message": type,
++    "expo.error.source": isNative ? "nativeCrash" : "global",
++    "expo.error.is_fatal": values["expo.error.is_fatal"] as? Bool ?? false,
++  ]
++  if isNative {
++    for key in nativeCrashAttributeKeys {
++      result[key] = values[key]
++    }
++  } else if let stack = values["exception.stacktrace"] as? String {
++    let pattern = #"(?m)(?:main\.jsbundle|index\.android\.bundle):[0-9]+:[0-9]+(?=\)?[ \t]*$)"#
++    if let expression = try? NSRegularExpression(pattern: pattern) {
++      let source = stack as NSString
++      let frames = expression.matches(in: stack, range: NSRange(location: 0, length: source.length))
++        .prefix(32).map { "    at " + source.substring(with: $0.range) }
++      if !frames.isEmpty {
++        result["exception.stacktrace"] = frames.joined(separator: "\n")
++      }
++    }
++  }
++  return result
++}
++
+ extension Event.Log {
+   func toOTLogRecord(inSampleRate: Bool) -> OTLogRecord {
+     var attributes: [OTAttribute] = [
+@@ -292,8 +327,11 @@
+     ]
+
+     var encodeTimeDrops = 0
+-    if let userDict = self.attributes?.value as? [String: Any] {
+-      let (typed, dropped) = otAttributesFromUserDict(userDict)
++    let isException = name == jsExceptionLogName || name == nativeExceptionLogName
++    let values = self.attributes?.value as? [String: Any] ?? [:]
++    if isException || !values.isEmpty {
++      let sanitized = isException ? privateErrorAttributes(values, isNative: name == nativeExceptionLogName) : values
++      let (typed, dropped) = otAttributesFromUserDict(sanitized)
+       // The ingest keeps only the first `maxLogAttributeCount` attributes, so SDK `expo.*` keys go first.
+       // Sorting also makes the cut deterministic, because dictionary order is random.
+       let sorted = typed.sorted {
+@@ -312,7 +350,7 @@
+       observedTimeUnixNano: timeNs,
+       severityNumber: severity.severityNumber,
+       severityText: severity.severityText,
+-      body: OTStringValue(stringValue: body ?? ""),
++      body: OTStringValue(stringValue: isException ? "" : body ?? ""),
+       attributes: Array(attributes.prefix(maxLogAttributeCount)),
+       droppedAttributesCount: totalDrops > 0 ? totalDrops : nil
+     )
+diff --git a/node_modules/expo-observe/android/src/main/java/expo/modules/observe/OpenTelemetry.kt b/node_modules/expo-observe/android/src/main/java/expo/modules/observe/OpenTelemetry.kt
+--- a/node_modules/expo-observe/android/src/main/java/expo/modules/observe/OpenTelemetry.kt
++++ b/node_modules/expo-observe/android/src/main/java/expo/modules/observe/OpenTelemetry.kt
+@@ -2,6 +2,7 @@
+
+ import expo.modules.appmetrics.AppStartupMetric
+ import expo.modules.appmetrics.MetricCategory
++import expo.modules.appmetrics.crashreporting.NATIVE_EXCEPTION_LOG_NAME
+ import expo.modules.appmetrics.logevents.Severity
+ import expo.modules.appmetrics.utils.TimeUtils.timestampToDateNS
+ import kotlinx.serialization.Serializable
+@@ -417,6 +418,39 @@
+  * a typed `OTAnyValue`. Returns `null` for `JsonNull` and for any element we
+  * cannot represent, so the caller can fold it into `droppedAttributesCount`.
+  */
++// Error messages and paths can contain private journal data. Export only diagnostic fields.
++private val nativeCrashAttributeKeys = setOf(
++  "exception.stacktrace",
++  "expo.crash.binary_uuids",
++  "expo.crash.exception_type_code",
++  "expo.crash.exception_code",
++  "expo.crash.signal_number"
++)
++
++private val jsBundleFrame = Regex("""(?m)(?:main\.jsbundle|index\.android\.bundle):[0-9]+:[0-9]+(?=\)?[ \t]*$)""")
++
++private fun privateErrorAttributes(values: JsonObject, isNative: Boolean): JsonObject {
++  val type = if (isNative) "NativeCrash" else "JavaScriptError"
++  return JsonObject(buildMap {
++    put("exception.type", JsonPrimitive(type))
++    put("exception.message", JsonPrimitive(type))
++    put("expo.error.source", JsonPrimitive(if (isNative) "nativeCrash" else "global"))
++    put("expo.error.is_fatal", JsonPrimitive((values["expo.error.is_fatal"] as? JsonPrimitive)?.booleanOrNull ?: false))
++    put("expo.in_sample_rate", JsonPrimitive((values["expo.in_sample_rate"] as? JsonPrimitive)?.booleanOrNull ?: false))
++    if (isNative) {
++      for (key in nativeCrashAttributeKeys) {
++        values[key]?.let { put(key, it) }
++      }
++    } else {
++      val stack = (values["exception.stacktrace"] as? JsonPrimitive)?.content.orEmpty()
++      val frames = jsBundleFrame.findAll(stack).take(32).joinToString("\n") { "    at ${it.value}" }
++      if (frames.isNotEmpty()) {
++        put("exception.stacktrace", JsonPrimitive(frames))
++      }
++    }
++  })
++}
++
+ fun LogEvent.toOTLogRecord(): OTLogRecord {
+   val attributes = mutableListOf(
+     OTAttribute.of(key = "session.id", rawValue = sessionId),
+@@ -424,8 +458,11 @@
+   )
+
+   var encodeTimeDrops = 0
+-  this.attributes?.let { attrs ->
+-    val (typed, dropped) = otAttributesFromJsonObject(attrs)
++  val isException = name in ERROR_LOG_NAMES
++  val values = this.attributes ?: JsonObject(emptyMap())
++  val sanitized = if (isException) privateErrorAttributes(values, name == NATIVE_EXCEPTION_LOG_NAME) else values
++  if (sanitized.isNotEmpty()) {
++    val (typed, dropped) = otAttributesFromJsonObject(sanitized)
+     // The ingest keeps only the first `MAX_LOG_ATTRIBUTE_COUNT` attributes, so SDK `expo.*` keys go first.
+     attributes.addAll(typed.sortedWith(compareBy({ !it.key.startsWith("expo.") }, { it.key })))
+     encodeTimeDrops = dropped
+@@ -444,7 +481,7 @@
+     observedTimeUnixNano = timeNs,
+     severityNumber = resolvedSeverity.severityNumber,
+     severityText = resolvedSeverity.severityText,
+-    body = OTStringValue(stringValue = body ?: ""),
++    body = OTStringValue(stringValue = if (isException) "" else body ?: ""),
+     attributes = attributes.take(MAX_LOG_ATTRIBUTE_COUNT),
+     droppedAttributesCount = if (totalDrops > 0) {
+       totalDrops

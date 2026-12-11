@@ -52,6 +52,12 @@
       "./plugins/with-diary-backup-exclusion",
       "expo-web-browser",
       "expo-apple-authentication"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "a67f8f84-f03b-44f6-b014-e5b332782bf9"
+      }
+    },
+    "owner": "jeongwon0312"
   }
 }

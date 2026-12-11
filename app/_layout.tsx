@@ -1,4 +1,5 @@
 import { useFonts } from 'expo-font';
+import { Observe, ObserveRoot } from 'expo-observe';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator } from 'react-native';
@@ -6,6 +7,13 @@ import { AppHeader } from '../src/AppHeader';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
 import { OfflineDraftScreen } from '../src/journal/OfflineDraftScreen';
 import { Button, color, Page, styles, Text } from '../src/ui';
+
+Observe.configure({
+  sampleRate: 0,
+  errorSampleRate: 1,
+  networkTraces: false,
+  ignoredEvents: ['expo.feedback'],
+});
 
 const fontAssets = {
   Makgeolli: require('../assets/Makgeolli.otf'),
@@ -96,9 +104,11 @@ export default function Layout() {
   const [fontsLoaded, fontError] = useFonts(fontAssets);
   if (!fontsLoaded && !fontError) return null;
   return (
-    <AuthProvider>
-      <StatusBar style="dark" />
-      <Navigation />
-    </AuthProvider>
+    <ObserveRoot>
+      <AuthProvider>
+        <StatusBar style="dark" />
+        <Navigation />
+      </AuthProvider>
+    </ObserveRoot>
   );
 }
