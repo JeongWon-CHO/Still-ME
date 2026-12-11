@@ -11,7 +11,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import {
+  finishDeletedAccountCleanup,
+  requestAccountDeletion,
+} from './deleteAccount';
 import { authStorage } from './storage';
 import { sessionStorageKey, supabase } from './supabase';
 
@@ -38,6 +42,7 @@ type Auth = {
   completeGoogle: (code: string, flowId?: string) => Promise<boolean>;
   reportGoogleFailure: (errorCode: unknown, description: unknown) => void;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
 };
 
 const AuthContext = createContext<Auth | null>(null);
@@ -70,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     let authEvent = 0;
+    void finishDeletedAccountCleanup().catch(() => {});
     void Promise.all([
       authStorage.getItem(guestKey),
       authStorage.getItem(recentKey),
@@ -138,6 +144,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void auth.stopAutoRefresh();
     };
   }, [storageAttempt]);
+
+  const appleSubject = session?.user.identities?.find(
+    (identity) => identity.provider === 'apple',
+  )?.id;
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !appleSubject || !supabase) return;
+    const auth = supabase.auth;
+    const subscription = AppleAuthentication.addRevokeListener(() => {
+      void AppleAuthentication.getCredentialStateAsync(appleSubject)
+        .then((state) => {
+          if (
+            state ===
+            AppleAuthentication.AppleAuthenticationCredentialState.REVOKED
+          ) {
+            return auth.signOut({ scope: 'local' });
+          }
+        })
+        .catch(() => {});
+    });
+    return () => subscription.remove();
+  }, [appleSubject]);
 
   const rememberSignIn = useCallback(async (provider: Provider) => {
     setGuest(false);
@@ -307,6 +334,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function deleteAccount() {
+    if (!session || !supabase || signingOut.current) {
+      throw new Error('An active account is required');
+    }
+    signingOut.current = true;
+    try {
+      await requestAccountDeletion(session);
+      await authStorage.removeItem(recentKey).catch(() => {});
+      setRecent(null);
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      setGuest(false);
+      setSession(null);
+      await finishDeletedAccountCleanup().catch(() => {});
+    } finally {
+      signingOut.current = false;
+    }
+  }
+
   return (
     <AuthContext.Provider
       value={{
@@ -331,6 +376,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         completeGoogle,
         reportGoogleFailure,
         signOut,
+        deleteAccount,
       }}
     >
       {children}
