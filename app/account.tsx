@@ -1,19 +1,22 @@
+import { LogOut, Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { Alert, Linking, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { useAuth } from '../src/auth/AuthProvider';
-import { Button, Page, styles, Text } from '../src/ui';
+import { color, Page, styles, Text } from '../src/ui';
+
+type AccountAction = 'logout' | 'delete';
 
 export default function Account() {
   const { session, signOut, deleteAccount } = useAuth();
   const working = useRef(false);
-  const [pending, setPending] = useState<'logout' | 'delete' | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<AccountAction | null>(null);
+  const [failed, setFailed] = useState<AccountAction | null>(null);
 
-  async function run(action: 'logout' | 'delete') {
+  async function run(action: AccountAction) {
     if (working.current) return;
     working.current = true;
     setPending(action);
-    setError(null);
+    setFailed(null);
     try {
       if (action === 'logout') {
         await signOut();
@@ -42,11 +45,7 @@ export default function Account() {
         Alert.alert('겹날 계정을 삭제했어요');
       }
     } catch {
-      setError(
-        action === 'delete'
-          ? '계정 삭제를 완료하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'
-          : '로그아웃하지 못했어요. 다시 시도해 주세요.',
-      );
+      setFailed(action);
     } finally {
       working.current = false;
       setPending(null);
@@ -70,26 +69,93 @@ export default function Account() {
 
   return (
     <Page modal topInset={false}>
-      <View style={styles.card}>
-        <Text style={styles.body}>
-          {session?.user.email ?? '로그인했어요.'}
-        </Text>
+      <View style={[styles.card, accountStyles.card]}>
+        <View style={accountStyles.identity}>
+          {session?.user.email ? (
+            <>
+              <Text style={styles.muted}>이메일</Text>
+              <Text style={styles.body}>{session.user.email}</Text>
+            </>
+          ) : (
+            <Text style={styles.body}>로그인한 계정</Text>
+          )}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{
+            disabled: pending !== null,
+            busy: pending === 'logout',
+          }}
+          disabled={pending !== null}
+          onPress={() => void run('logout')}
+          style={({ pressed }) => [
+            styles.row,
+            accountStyles.action,
+            accountStyles.logout,
+            (pressed || pending !== null) && accountStyles.inactive,
+          ]}
+        >
+          <Text style={[styles.body, accountStyles.actionText]}>
+            {pending === 'logout' ? '로그아웃 중…' : '이 기기에서 로그아웃'}
+          </Text>
+          <LogOut size={18} color={color.muted} accessible={false} />
+        </Pressable>
       </View>
-      <Button
-        label="이 기기에서 로그아웃"
-        disabled={pending !== null}
-        onPress={() => void run('logout')}
-      />
-      <Button
-        label={pending === 'delete' ? '계정 삭제 중…' : '계정 삭제'}
+      {failed === 'logout' && (
+        <Text accessibilityRole="alert" style={styles.muted}>
+          로그아웃하지 못했어요. 다시 시도해 주세요.
+        </Text>
+      )}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{
+          disabled: pending !== null,
+          busy: pending === 'delete',
+        }}
         disabled={pending !== null}
         onPress={confirmDeletion}
-      />
-      {error && (
+        style={({ pressed }) => [
+          styles.card,
+          styles.row,
+          accountStyles.deleteCard,
+          (pressed || pending !== null) && accountStyles.inactive,
+        ]}
+      >
+        <View style={accountStyles.actionText}>
+          <Text style={[styles.body, accountStyles.destructive]}>
+            {pending === 'delete' ? '계정 삭제 중…' : '계정 삭제'}
+          </Text>
+          <Text style={styles.muted}>
+            서버에 저장한 일기와 사진도 함께 삭제돼요.
+          </Text>
+        </View>
+        <Trash2
+          size={18}
+          color={accountStyles.destructive.color}
+          accessible={false}
+        />
+      </Pressable>
+      {failed === 'delete' && (
         <Text accessibilityRole="alert" style={styles.muted}>
-          {error}
+          계정 삭제를 완료하지 못했어요. 인터넷 연결을 확인하고 다시 시도해
+          주세요.
         </Text>
       )}
     </Page>
   );
 }
+
+const accountStyles = StyleSheet.create({
+  card: { padding: 0, gap: 0 },
+  identity: { padding: 18, gap: 4 },
+  action: { minHeight: 52, paddingHorizontal: 18, paddingVertical: 12 },
+  actionText: { flex: 1 },
+  logout: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.line,
+  },
+  deleteCard: { marginTop: 10 },
+  destructive: { color: '#a53030', fontWeight: '500' },
+  inactive: { opacity: 0.65 },
+});
