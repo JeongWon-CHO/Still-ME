@@ -154,6 +154,23 @@ export default function Settings() {
           </View>
         </>
       )}
+      <Text style={styles.heading} accessibilityRole="header">
+        앱 정보
+      </Text>
+      <Pressable
+        accessibilityRole="link"
+        onPress={() =>
+          void Linking.openURL(
+            'https://jeongwon-cho.github.io/Still-ME/privacy/',
+          ).catch(() => Alert.alert('개인정보 처리방침을 열지 못했어요.'))
+        }
+        style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}
+      >
+        <View style={styles.row}>
+          <Text style={styles.body}>개인정보 처리방침</Text>
+          <ChevronRight size={17} color={color.muted} accessible={false} />
+        </View>
+      </Pressable>
     </Page>
   );
 }
