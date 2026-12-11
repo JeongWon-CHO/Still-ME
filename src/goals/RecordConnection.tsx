@@ -57,9 +57,9 @@ export function RecordConnection({
 }) {
   const { session } = useAuth();
   const userId = session?.user.id;
-  const [status, setStatus] = useState<'checking' | 'online' | 'offline'>(
-    'checking',
-  );
+  const [status, setStatus] = useState<
+    'checking' | 'retrying' | 'online' | 'offline'
+  >('checking');
   const [opened, setOpened] = useState(false);
   const refreshOnFocus = useRef<() => void>(undefined);
   const retry = useRef<() => void>(undefined);
@@ -83,7 +83,7 @@ export function RecordConnection({
     }
     refreshOnFocus.current = refresh;
     retry.current = () => {
-      setStatus('checking');
+      setStatus('retrying');
       refresh();
     };
     const network = addNetworkStateListener((state) => {
@@ -124,10 +124,11 @@ export function RecordConnection({
       )}
       {!online && (
         <Page modal={Boolean(onBack)} topInset={topInset} fill>
-          {status === 'checking' ? (
+          {status === 'checking' || status === 'retrying' ? (
             <ActivityIndicator
               color={color.ink}
               accessibilityLabel="인터넷 연결 확인 중"
+              style={status === 'retrying' && connectionStyles.retrySpinner}
             />
           ) : (
             <>
@@ -191,4 +192,5 @@ const connectionStyles = StyleSheet.create({
   message: { gap: 6 },
   centered: { textAlign: 'center' },
   retry: { width: 132, maxWidth: '100%', marginTop: 24 },
+  retrySpinner: { flexGrow: 1 },
 });
