@@ -8,7 +8,10 @@
     "icon": "./assets/APPICON-planet.png",
     "ios": {
       "bundleIdentifier": "com.ahinarium.stillme",
-      "usesAppleSignIn": true
+      "usesAppleSignIn": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.ahinarium.stillme",
@@ -49,6 +52,12 @@
       "./plugins/with-diary-backup-exclusion",
       "expo-web-browser",
       "expo-apple-authentication"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "a67f8f84-f03b-44f6-b014-e5b332782bf9"
+      }
+    },
+    "owner": "jeongwon0312"
   }
 }
