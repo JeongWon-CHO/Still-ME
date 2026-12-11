@@ -147,6 +147,7 @@ export function Button({
   onPress,
   primary = false,
   fullWidth = false,
+  size = 'regular',
   disabled = false,
   selected,
 }: {
@@ -154,6 +155,7 @@ export function Button({
   onPress: () => void;
   primary?: boolean;
   fullWidth?: boolean;
+  size?: 'regular' | 'large';
   disabled?: boolean;
   selected?: boolean;
 }) {
@@ -167,7 +169,7 @@ export function Button({
         alignSelf: fullWidth ? 'stretch' : 'flex-start',
         alignItems: fullWidth ? 'center' : undefined,
         borderRadius: 30,
-        minHeight: 44,
+        minHeight: size === 'large' ? 56 : 44,
         justifyContent: 'center',
         paddingHorizontal: 16,
         borderWidth: 1,

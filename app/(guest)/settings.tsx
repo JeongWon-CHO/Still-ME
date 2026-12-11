@@ -4,19 +4,13 @@ import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, Switch, View } from 'react-native';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { AppHeader } from '../../src/AppHeader';
-import { fromKey } from '../../src/dates';
-import { GoalShortcut } from '../../src/goals/GoalShortcut';
-import { goalSeason } from '../../src/goals/rules';
 import { ensurePermission, scheduleReminders } from '../../src/reminders';
 import { getDatabase, setSetting } from '../../src/store';
 import { color, Page, styles, Text } from '../../src/ui';
-import { useTodayDate } from '../../src/useTodayDate';
 
 export default function Settings() {
   const router = useRouter();
   const { session } = useAuth();
-  const today = fromKey(useTodayDate());
-  const showGoals = !goalSeason(today).inReview;
   const [diary, setDiary] = useState(false);
   const [review, setReview] = useState(false);
   const [ready, setReady] = useState(false);
@@ -147,19 +141,18 @@ export default function Settings() {
           <Text style={styles.muted}>알림 설정을 불러오지 못했어요.</Text>
         )}
       </View>
-      {(showGoals || !session) && (
-        <Text style={styles.heading} accessibilityRole="header">
-          {showGoals ? '기록' : '기록 보관'}
-        </Text>
-      )}
-      {showGoals && <GoalShortcut today={today} />}
       {!session && (
-        <View style={styles.card}>
-          <Text style={styles.body}>이 기기에 보관 중</Text>
-          <Text style={styles.muted}>
-            앱을 삭제하면 이 기기에 저장한 일기와 회고를 잃을 수 있어요.
+        <>
+          <Text style={styles.heading} accessibilityRole="header">
+            기록 보관
           </Text>
-        </View>
+          <View style={styles.card}>
+            <Text style={styles.body}>이 기기에 보관 중</Text>
+            <Text style={styles.muted}>
+              앱을 삭제하면 이 기기에 저장한 일기와 회고를 잃을 수 있어요.
+            </Text>
+          </View>
+        </>
       )}
     </Page>
   );
