@@ -8,7 +8,10 @@
     "icon": "./assets/APPICON-planet.png",
     "ios": {
       "bundleIdentifier": "com.ahinarium.stillme",
-      "usesAppleSignIn": true
+      "usesAppleSignIn": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "com.ahinarium.stillme",
