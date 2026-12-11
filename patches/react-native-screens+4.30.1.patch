@@ -1,0 +1,50 @@
+diff --git a/node_modules/react-native-screens/ios/tabs/host/RNSTabBarController.mm b/node_modules/react-native-screens/ios/tabs/host/RNSTabBarController.mm
+--- a/node_modules/react-native-screens/ios/tabs/host/RNSTabBarController.mm
++++ b/node_modules/react-native-screens/ios/tabs/host/RNSTabBarController.mm
+@@ -115,6 +115,7 @@
+   NSString *_Nullable _prominentScreenKey;
+ 
+   BOOL _needsUpdateOfProminentIdentifier;
++  CGRect _extendedTabBarFrame;
+ }
+ 
+ - (instancetype)init
+@@ -139,6 +140,38 @@
+     self.delegate = self;
+   }
+   return self;
++}
++
++- (void)viewDidLayoutSubviews
++{
++  [super viewDidLayoutSubviews];
++
++  if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
++      NSProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26) {
++    return;
++  }
++
++  UITabBar *tabBar = self.tabBar;
++  CGRect frame = tabBar.frame;
++  CGRect bounds = tabBar.bounds;
++  const CGFloat topPadding = 4;
++  const BOOL alreadyExtended = !CGRectIsEmpty(_extendedTabBarFrame) && CGRectEqualToRect(frame, _extendedTabBarFrame);
++  const BOOL shouldExtend = !tabBar.hidden && !CGRectIsEmpty(frame) &&
++      self.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassRegular;
++
++  if (alreadyExtended == shouldExtend) {
++    return;
++  }
++
++  // Expand the top edge while keeping the bottom edge and local coordinate origin in place.
++  const CGFloat heightChange = shouldExtend ? topPadding : -topPadding;
++  frame.origin.y -= heightChange;
++  frame.size.height += heightChange;
++  bounds.origin.y = shouldExtend ? -topPadding : 0;
++  bounds.size.height = frame.size.height;
++  tabBar.frame = frame;
++  tabBar.bounds = bounds;
++  _extendedTabBarFrame = shouldExtend ? frame : CGRectZero;
+ }
+ 
+ #pragma mark - Public API
