@@ -1,46 +1,174 @@
+import { LogOut, Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { useAuth } from '../src/auth/AuthProvider';
-import { Button, Page, styles, Text } from '../src/ui';
+import { color, Page, styles, Text } from '../src/ui';
+
+type AccountAction = 'logout' | 'delete';
 
 export default function Account() {
-  const { session, signOut } = useAuth();
+  const { session, signOut, deleteAccount } = useAuth();
   const working = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [pending, setPending] = useState<AccountAction | null>(null);
+  const [failed, setFailed] = useState<AccountAction | null>(null);
 
-  async function logout() {
+  async function run(action: AccountAction) {
     if (working.current) return;
     working.current = true;
-    setBusy(true);
-    setError(false);
+    setPending(action);
+    setFailed(null);
     try {
-      await signOut();
+      if (action === 'logout') {
+        await signOut();
+        return;
+      }
+      const usesApple = session?.user.identities?.some(
+        (identity) => identity.provider === 'apple',
+      );
+      await deleteAccount();
+      if (usesApple) {
+        Alert.alert(
+          '겹날 계정을 삭제했어요',
+          'Apple 계정에서 겹날의 로그인 연결을 해제할 수 있어요. Apple 계정의 로그인 및 보안에서 Apple로 로그인을 열어 겹날을 선택해 주세요.',
+          [
+            { text: '닫기', style: 'cancel' },
+            {
+              text: 'Apple 계정 열기',
+              onPress: () =>
+                void Linking.openURL('https://account.apple.com/').catch(() =>
+                  Alert.alert('Apple 계정 페이지를 열지 못했어요.'),
+                ),
+            },
+          ],
+        );
+      } else {
+        Alert.alert('겹날 계정을 삭제했어요');
+      }
     } catch {
-      setError(true);
+      setFailed(action);
     } finally {
       working.current = false;
-      setBusy(false);
+      setPending(null);
     }
+  }
+
+  function confirmLogout() {
+    Alert.alert(
+      '이 기기에서 로그아웃할까요?',
+      '다시 로그인하면 서버에 저장한 일기와 사진을 볼 수 있어요.',
+      [
+        { text: '취소', style: 'cancel' },
+        { text: '로그아웃', onPress: () => void run('logout') },
+      ],
+    );
+  }
+
+  function confirmDeletion() {
+    Alert.alert(
+      '계정을 삭제할까요?',
+      '계정과 함께 서버에 저장한 일기와 사진, 이 기기에 저장한 이 계정의 초안과 목표가 삭제돼요.\n\n삭제한 데이터는 복구할 수 없어요.',
+      [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '계정 삭제',
+          style: 'destructive',
+          onPress: () => void run('delete'),
+        },
+      ],
+    );
   }
 
   return (
     <Page modal topInset={false}>
-      <View style={styles.card}>
-        <Text style={styles.body}>
-          {session?.user.email ?? '로그인했어요.'}
-        </Text>
+      <View style={[styles.card, accountStyles.card]}>
+        <View style={accountStyles.identity}>
+          {session?.user.email ? (
+            <>
+              <Text style={styles.muted}>이메일</Text>
+              <Text style={styles.body}>{session.user.email}</Text>
+            </>
+          ) : (
+            <Text style={styles.body}>로그인한 계정</Text>
+          )}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{
+            disabled: pending !== null,
+            busy: pending === 'logout',
+          }}
+          disabled={pending !== null}
+          onPress={confirmLogout}
+          style={({ pressed }) => [
+            styles.row,
+            accountStyles.action,
+            accountStyles.logout,
+            (pressed || pending !== null) && accountStyles.inactive,
+          ]}
+        >
+          <Text style={[styles.body, accountStyles.actionText]}>
+            {pending === 'logout' ? '로그아웃 중…' : '이 기기에서 로그아웃'}
+          </Text>
+          <LogOut size={18} color={color.muted} accessible={false} />
+        </Pressable>
       </View>
-      <Button
-        label="이 기기에서 로그아웃"
-        disabled={busy}
-        onPress={() => void logout()}
-      />
-      {error && (
+      {failed === 'logout' && (
         <Text accessibilityRole="alert" style={styles.muted}>
           로그아웃하지 못했어요. 다시 시도해 주세요.
+        </Text>
+      )}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{
+          disabled: pending !== null,
+          busy: pending === 'delete',
+        }}
+        disabled={pending !== null}
+        onPress={confirmDeletion}
+        style={({ pressed }) => [
+          styles.card,
+          styles.row,
+          accountStyles.action,
+          accountStyles.deleteCard,
+          (pressed || pending !== null) && accountStyles.inactive,
+        ]}
+      >
+        <Text
+          style={[
+            styles.body,
+            accountStyles.actionText,
+            accountStyles.destructive,
+          ]}
+        >
+          {pending === 'delete' ? '계정 삭제 중…' : '계정 삭제'}
+        </Text>
+        <Trash2
+          size={18}
+          color={accountStyles.destructive.color}
+          accessible={false}
+        />
+      </Pressable>
+      {failed === 'delete' && (
+        <Text accessibilityRole="alert" style={styles.muted}>
+          계정 삭제를 완료하지 못했어요. 인터넷 연결을 확인하고 다시 시도해
+          주세요.
         </Text>
       )}
     </Page>
   );
 }
+
+const accountStyles = StyleSheet.create({
+  card: { padding: 0, gap: 0 },
+  identity: { padding: 18, gap: 4 },
+  action: { minHeight: 52, paddingHorizontal: 18, paddingVertical: 12 },
+  actionText: { flex: 1 },
+  logout: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.line,
+  },
+  deleteCard: { marginTop: 10 },
+  destructive: { color: '#a53030', fontWeight: '500' },
+  inactive: { opacity: 0.65 },
+});

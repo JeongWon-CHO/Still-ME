@@ -1,0 +1,4 @@
+[functions.delete-account]
+# Validate the Bearer token against Auth inside the function.
+verify_jwt = false
+entrypoint = "./functions/delete-account/index.js"

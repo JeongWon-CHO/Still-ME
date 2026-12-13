@@ -1,6 +1,9 @@
 -- Database-side policy checks only. Use the Storage API for real files.
 begin;
 
+insert into auth.users (id) values
+  ('f00d0000-0000-4000-8000-000000000001');
+
 set local role authenticated;
 set local request.jwt.claim.sub = 'f00d0000-0000-4000-8000-000000000001';
 
@@ -40,6 +43,30 @@ begin
   delete from storage.objects where bucket_id = 'journal-photos'
     and name = 'f00d0000-0000-4000-8000-000000000001/2099-01-01/f00d0000-0000-4000-8000-000000000003.jpg';
   if not found then raise exception 'Owner cannot read and delete the object'; end if;
+end;
+$$;
+
+reset role;
+set local role service_role;
+select public.begin_account_deletion('f00d0000-0000-4000-8000-000000000001');
+set local role authenticated;
+
+do $$
+begin
+  begin
+    insert into storage.objects (bucket_id, name)
+    values ('journal-photos', 'f00d0000-0000-4000-8000-000000000001/2099-01-01/f00d0000-0000-4000-8000-000000000003.jpg');
+    raise exception 'Account pending deletion can still upload';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    insert into public.journal_entries (user_id, entry_date, body)
+    values ('f00d0000-0000-4000-8000-000000000001', '2099-01-01', 'test');
+    raise exception 'Account pending deletion can still write journal entries';
+  exception when insufficient_privilege then
+    null;
+  end;
 end;
 $$;
 
