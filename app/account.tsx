@@ -52,10 +52,21 @@ export default function Account() {
     }
   }
 
+  function confirmLogout() {
+    Alert.alert(
+      '이 기기에서 로그아웃할까요?',
+      '다시 로그인하면 서버에 저장한 일기와 사진을 볼 수 있어요.',
+      [
+        { text: '취소', style: 'cancel' },
+        { text: '로그아웃', onPress: () => void run('logout') },
+      ],
+    );
+  }
+
   function confirmDeletion() {
     Alert.alert(
       '계정을 삭제할까요?',
-      '서버에 저장한 일기와 첨부 사진, 이 기기에 계정으로 저장한 일기 초안과 목표가 삭제돼요. 삭제 후에는 복구할 수 없어요.',
+      '계정과 함께 서버에 저장한 일기와 사진, 이 기기에 저장한 이 계정의 초안과 목표가 삭제돼요.\n\n삭제한 데이터는 복구할 수 없어요.',
       [
         { text: '취소', style: 'cancel' },
         {
@@ -87,7 +98,7 @@ export default function Account() {
             busy: pending === 'logout',
           }}
           disabled={pending !== null}
-          onPress={() => void run('logout')}
+          onPress={confirmLogout}
           style={({ pressed }) => [
             styles.row,
             accountStyles.action,
@@ -118,18 +129,20 @@ export default function Account() {
         style={({ pressed }) => [
           styles.card,
           styles.row,
+          accountStyles.action,
           accountStyles.deleteCard,
           (pressed || pending !== null) && accountStyles.inactive,
         ]}
       >
-        <View style={accountStyles.actionText}>
-          <Text style={[styles.body, accountStyles.destructive]}>
-            {pending === 'delete' ? '계정 삭제 중…' : '계정 삭제'}
-          </Text>
-          <Text style={styles.muted}>
-            서버에 저장한 일기와 사진도 함께 삭제돼요.
-          </Text>
-        </View>
+        <Text
+          style={[
+            styles.body,
+            accountStyles.actionText,
+            accountStyles.destructive,
+          ]}
+        >
+          {pending === 'delete' ? '계정 삭제 중…' : '계정 삭제'}
+        </Text>
         <Trash2
           size={18}
           color={accountStyles.destructive.color}
