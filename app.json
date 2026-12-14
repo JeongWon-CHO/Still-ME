@@ -9,6 +9,9 @@
     "ios": {
       "bundleIdentifier": "com.ahinarium.stillme",
       "usesAppleSignIn": true,
+      "infoPlist": {
+        "CFBundleName": "겹날"
+      },
       "config": {
         "usesNonExemptEncryption": false
       }
