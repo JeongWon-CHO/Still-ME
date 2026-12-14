@@ -41,12 +41,13 @@ type ArchiveItem = {
 };
 
 type Props = {
+  owner: string;
   today: Date;
   visible: boolean;
   onOpen: (cycle: Cycle, period?: string) => void;
 };
 
-export function ReviewHome({ today, visible, onOpen }: Props) {
+export function ReviewHome({ owner, today, visible, onOpen }: Props) {
   const [archive, setArchive] = useState<ArchiveItem[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     'loading',
@@ -59,7 +60,7 @@ export function ReviewHome({ today, visible, onOpen }: Props) {
   useEffect(() => {
     if (!focused || !visible || !online) return;
     let active = true;
-    void loadCompletedReviews()
+    void loadCompletedReviews(owner)
       .then((reviews) => {
         if (!active) return;
         const items = reviews.map(({ cycle, period, answers }) => ({
@@ -83,7 +84,7 @@ export function ReviewHome({ today, visible, onOpen }: Props) {
     return () => {
       active = false;
     };
-  }, [focused, visible, online, attempt]);
+  }, [focused, visible, online, owner, attempt]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['left', 'right']}>

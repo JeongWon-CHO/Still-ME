@@ -103,6 +103,7 @@ export default function Reviews() {
   }>();
   const close = useCallback(() => setSelection(undefined), []);
   const userId = useAuth().session?.user.id;
+  const owner = userId ?? 'guest';
   const opening = useRef(false);
 
   async function open(cycle: Cycle, period?: string) {
@@ -140,6 +141,7 @@ export default function Reviews() {
             }
           >
             <ReviewHome
+              owner={owner}
               today={today}
               visible={!selection}
               onOpen={(cycle, period) => void open(cycle, period)}
@@ -241,13 +243,15 @@ function ReviewDetail({
         const [diary, review, weeks, loadedAssessments] = await Promise.all([
           cycle === 'year' ? [] : loadEntriesInRange(start, end),
           db.getFirstAsync<Review>(
-            'SELECT * FROM reviews WHERE cycle = ? AND period = ?',
+            'SELECT * FROM reviews WHERE owner = ? AND cycle = ? AND period = ?',
+            owner,
             cycle,
             start,
           ),
           cycle === 'month'
             ? db.getAllAsync<Review>(
-                "SELECT * FROM reviews WHERE cycle = 'week' AND period >= ? AND period < ? ORDER BY period DESC",
+                "SELECT * FROM reviews WHERE owner = ? AND cycle = 'week' AND period >= ? AND period < ? ORDER BY period DESC",
+                owner,
                 start,
                 end,
               )
@@ -429,7 +433,8 @@ function ReviewDetail({
         } else {
           const db = await getDatabase();
           await db.runAsync(
-            'INSERT OR REPLACE INTO reviews (cycle, period, answers, done) VALUES (?, ?, ?, ?)',
+            'INSERT OR REPLACE INTO reviews (owner, cycle, period, answers, done) VALUES (?, ?, ?, ?, ?)',
+            owner,
             cycle,
             start,
             JSON.stringify(draft),
@@ -471,7 +476,8 @@ function ReviewDetail({
             : [];
         const db = await getDatabase();
         await db.runAsync(
-          'DELETE FROM reviews WHERE cycle = ? AND period = ?',
+          'DELETE FROM reviews WHERE owner = ? AND cycle = ? AND period = ?',
+          owner,
           cycle,
           start,
         );

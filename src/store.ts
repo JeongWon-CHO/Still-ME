@@ -18,10 +18,11 @@ export type Review = {
   draft_step: string | null;
 };
 
-export async function loadCompletedReviews() {
+export async function loadCompletedReviews(owner: string) {
   const db = await getDatabase();
   return db.getAllAsync<Pick<Review, 'cycle' | 'period' | 'answers'>>(
-    'SELECT cycle, period, answers FROM reviews WHERE done = 1',
+    'SELECT cycle, period, answers FROM reviews WHERE owner = ? AND done = 1',
+    owner,
   );
 }
 
@@ -104,6 +105,25 @@ async function openDiary() {
         await db.execAsync(`
           ALTER TABLE reviews ADD COLUMN draft_step TEXT;
           PRAGMA user_version = 8;
+        `);
+      });
+    }
+    if (user_version < 9) {
+      await db.withTransactionAsync(async () => {
+        // Legacy reviews have no owner and cannot be assigned to an account.
+        await db.execAsync(`
+          DROP TABLE reviews;
+          CREATE TABLE reviews (
+            owner TEXT NOT NULL,
+            cycle TEXT NOT NULL,
+            period TEXT NOT NULL,
+            answers TEXT NOT NULL,
+            done INTEGER NOT NULL,
+            goal_assessments TEXT NOT NULL DEFAULT '[]',
+            draft_step TEXT,
+            PRIMARY KEY (owner, cycle, period)
+          );
+          PRAGMA user_version = 9;
         `);
       });
     }
