@@ -1,6 +1,13 @@
 import { LogOut, Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useAuth } from '../src/auth/AuthProvider';
 import { color, Page, styles, Text } from '../src/ui';
 
@@ -11,6 +18,7 @@ export default function Account() {
   const working = useRef(false);
   const [pending, setPending] = useState<AccountAction | null>(null);
   const [failed, setFailed] = useState<AccountAction | null>(null);
+  const deleting = pending === 'delete';
 
   async function run(action: AccountAction) {
     if (working.current) return;
@@ -122,7 +130,7 @@ export default function Account() {
         accessibilityRole="button"
         accessibilityState={{
           disabled: pending !== null,
-          busy: pending === 'delete',
+          busy: deleting,
         }}
         disabled={pending !== null}
         onPress={confirmDeletion}
@@ -131,23 +139,32 @@ export default function Account() {
           styles.row,
           accountStyles.action,
           accountStyles.deleteCard,
-          (pressed || pending !== null) && accountStyles.inactive,
+          (pressed || pending === 'logout') && accountStyles.inactive,
         ]}
       >
         <Text
+          accessibilityLiveRegion="polite"
           style={[
             styles.body,
             accountStyles.actionText,
             accountStyles.destructive,
           ]}
         >
-          {pending === 'delete' ? '계정 삭제 중…' : '계정 삭제'}
+          {deleting ? '계정 삭제 중…' : '계정 삭제'}
         </Text>
-        <Trash2
-          size={18}
-          color={accountStyles.destructive.color}
-          accessible={false}
-        />
+        {deleting ? (
+          <ActivityIndicator
+            size="small"
+            color={accountStyles.destructive.color}
+            accessible={false}
+          />
+        ) : (
+          <Trash2
+            size={18}
+            color={accountStyles.destructive.color}
+            accessible={false}
+          />
+        )}
       </Pressable>
       {failed === 'delete' && (
         <Text accessibilityRole="alert" style={styles.muted}>
