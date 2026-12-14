@@ -49,8 +49,8 @@ export async function saveGoalYear(
 export async function loadSavedAssessments(owner: string, period: string) {
   const db = await getDatabase();
   const row = await db.getFirstAsync<{ data: string }>(
-    "SELECT json_extract(goal_assessments, ?) AS data FROM reviews WHERE cycle = 'year' AND period = ?",
-    `$."${owner}"`,
+    "SELECT goal_assessments AS data FROM reviews WHERE owner = ? AND cycle = 'year' AND period = ?",
+    owner,
     period,
   );
   return row?.data ? (JSON.parse(row.data) as GoalAssessment[]) : [];
@@ -64,24 +64,20 @@ export async function saveAnnualReview(
   draftStep: AnnualPageId | null,
 ) {
   const db = await getDatabase();
-  const path = `$."${owner}"`;
-  const data = JSON.stringify(assessments);
   await db.runAsync(
-    `INSERT INTO reviews (cycle, period, answers, done, goal_assessments, draft_step)
-     VALUES ('year', ?, ?, ?, json_set('{}', ?, json(?)), ?)
-     ON CONFLICT (cycle, period) DO UPDATE SET
+    `INSERT INTO reviews (owner, cycle, period, answers, done, goal_assessments, draft_step)
+     VALUES (?, 'year', ?, ?, ?, ?, ?)
+     ON CONFLICT (owner, cycle, period) DO UPDATE SET
        answers = excluded.answers,
        done = excluded.done,
-       goal_assessments = json_set(reviews.goal_assessments, ?, json(?)),
+       goal_assessments = excluded.goal_assessments,
        draft_step = excluded.draft_step
      WHERE reviews.done = 0 OR excluded.done = 1`,
+    owner,
     period,
     JSON.stringify(answers),
     draftStep === null ? 1 : 0,
-    path,
-    data,
+    JSON.stringify(assessments),
     draftStep,
-    path,
-    data,
   );
 }

@@ -23,12 +23,7 @@ export async function finishDeletedAccountCleanup() {
       'DELETE FROM yearly_goals WHERE owner = ?',
       userId,
     );
-    const path = `$."${userId}"`;
-    await transaction.runAsync(
-      'UPDATE reviews SET goal_assessments = json_remove(goal_assessments, ?) WHERE json_type(goal_assessments, ?) IS NOT NULL',
-      path,
-      path,
-    );
+    await transaction.runAsync('DELETE FROM reviews WHERE owner = ?', userId);
   });
   await authStorage.removeItem(cleanupKey);
 }
