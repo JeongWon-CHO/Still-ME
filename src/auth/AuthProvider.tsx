@@ -16,6 +16,7 @@ import {
   finishDeletedAccountCleanup,
   requestAccountDeletion,
 } from './deleteAccount';
+import { nativeGoogleSignIn } from './nativeGoogleSignIn';
 import { authStorage } from './storage';
 import { sessionStorageKey, supabase } from './supabase';
 
@@ -230,6 +231,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setMessage(null);
     try {
       if (provider === 'google') {
+        if (nativeGoogleSignIn) {
+          const nonce = Crypto.randomUUID();
+          const credential = await nativeGoogleSignIn.signIn(
+            await Crypto.digestStringAsync(
+              Crypto.CryptoDigestAlgorithm.SHA256,
+              nonce,
+            ),
+          );
+          if (!credential) return;
+
+          try {
+            await authStorage.removeItem(guestKey);
+            const { data, error } = await supabase.auth.signInWithIdToken({
+              provider: 'google',
+              token: credential.idToken,
+              access_token: credential.accessToken,
+              nonce,
+            });
+            if (error || !data.session)
+              throw error ?? new Error('Missing session');
+          } catch (error) {
+            await nativeGoogleSignIn.signOut().catch(() => {});
+            throw error;
+          }
+          await rememberSignIn('google');
+          return;
+        }
+
         googleExchange.current = null;
         const { data, error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
@@ -329,6 +358,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMessage(null);
       const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error && hadSession.current) throw error;
+      await nativeGoogleSignIn?.signOut().catch(() => {});
     } finally {
       signingOut.current = false;
     }
@@ -344,6 +374,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await authStorage.removeItem(recentKey).catch(() => {});
       setRecent(null);
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      await nativeGoogleSignIn?.signOut().catch(() => {});
       setGuest(false);
       setSession(null);
       await finishDeletedAccountCleanup().catch(() => {});
