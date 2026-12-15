@@ -3,12 +3,19 @@ import { Cycle, fromKey } from './dates';
 import { openEncryptedDatabase } from './encryptedDatabase';
 import {
   emptyPhotos,
+  previewRatio,
   MAX_ENTRY_PHOTOS,
   MAX_PHOTO_BASE64_LENGTH,
   type EntryPhoto,
 } from './journal/entryPhotos';
 
-export type Entry = { date: string; body: string; updatedAt: string };
+export type Entry = {
+  date: string;
+  body: string;
+  updatedAt: string;
+  photoCount?: number;
+  photoRatio?: number;
+};
 export type EntryWithPhotos = Entry & { photos: EntryPhoto[] };
 export type Review = {
   cycle: Cycle;
@@ -237,13 +244,33 @@ export async function setSetting(key: string, value: string) {
   );
 }
 
+// Extract all dimensions in one JSON call without returning base64 data.
+const dimensionPaths = Array.from(
+  { length: MAX_ENTRY_PHOTOS },
+  (_, i) => `'$[${i}].width', '$[${i}].height'`,
+).join(', ');
+const entrySummary = `date, body, updated_at AS updatedAt, photo_count AS photoCount,
+  CASE WHEN photo_count > 0 THEN json_extract(photos_json, ${dimensionPaths}) END AS dimensions`;
+
+type SummaryRow = Entry & { photoCount: number; dimensions: string | null };
+function toEntry({ dimensions, ...entry }: SummaryRow): Entry {
+  if (!dimensions) return entry;
+  const values = JSON.parse(dimensions) as number[];
+  const photos = Array.from({ length: entry.photoCount }, (_, i) => ({
+    width: values[i * 2],
+    height: values[i * 2 + 1],
+  }));
+  return { ...entry, photoRatio: previewRatio(photos) };
+}
+
 export async function loadEntriesInRange(start: string, end: string) {
   const db = await getDatabase();
-  return db.getAllAsync<Entry>(
-    'SELECT date, body, updated_at AS updatedAt FROM entries WHERE date >= ? AND date < ? ORDER BY date DESC',
+  const rows = await db.getAllAsync<SummaryRow>(
+    `SELECT ${entrySummary} FROM entries WHERE date >= ? AND date < ? ORDER BY date DESC`,
     start,
     end,
   );
+  return rows.map(toEntry);
 }
 
 export async function loadPastEntries(
@@ -257,10 +284,11 @@ export async function loadPastEntries(
     year: ['substr(date, 6, 5)', date.slice(5)],
   }[cycle];
   const db = await getDatabase();
-  return db.getAllAsync<Entry>(
-    `SELECT date, body, updated_at AS updatedAt FROM entries WHERE date < ? AND ${rule[0]} = ? ORDER BY date DESC LIMIT ?`,
+  const rows = await db.getAllAsync<SummaryRow>(
+    `SELECT ${entrySummary} FROM entries WHERE date < ? AND ${rule[0]} = ? ORDER BY date DESC LIMIT ?`,
     date,
     rule[1],
     limit,
   );
+  return rows.map(toEntry);
 }

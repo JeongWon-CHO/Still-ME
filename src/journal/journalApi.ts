@@ -1,5 +1,5 @@
 import { supabase } from '../auth/supabase';
-import type { StoredEntryPhoto } from './entryPhotos';
+import { photoSummary, type StoredEntryPhoto } from './entryPhotos';
 
 type JournalRow = {
   body: string;
@@ -79,7 +79,7 @@ export async function fetchJournalRange(
   size = 100,
 ) {
   const query = journalTable()
-    .select('date:entry_date,body,updatedAt:updated_at')
+    .select('date:entry_date,body,updatedAt:updated_at,photos')
     .eq('user_id', userId)
     .lt('entry_date', end)
     .order('entry_date', { ascending: false })
@@ -87,7 +87,17 @@ export async function fetchJournalRange(
     .abortSignal(signal);
   if (start) query.gte('entry_date', start);
   const { data, error } =
-    await query.returns<{ date: string; body: string; updatedAt: string }[]>();
+    await query.returns<
+      {
+        date: string;
+        body: string;
+        updatedAt: string;
+        photos: StoredEntryPhoto[];
+      }[]
+    >();
   if (error) throw error;
-  return data;
+  return data.map(({ photos, ...entry }) => ({
+    ...entry,
+    ...photoSummary(photos),
+  }));
 }

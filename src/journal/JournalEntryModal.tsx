@@ -11,7 +11,7 @@ import { dateLabel } from '../dates';
 import type { Entry } from '../store';
 import { Button, Page, styles, Text } from '../ui';
 import { EntryEditor } from './EntryEditor';
-import type { EntryPhoto } from './entryPhotos';
+import { photoSummary, type EntryPhoto } from './entryPhotos';
 import { JournalPhotoPeek } from './JournalPhotoPeek';
 import { JournalPhotoViewer } from './JournalPhotoViewer';
 
@@ -87,7 +87,12 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
         .catch(() => Alert.alert('기기 초안을 정리하지 못했어요.'));
       setPhotos(draft.photos);
       setDraft(undefined);
-      onSaved({ ...entry, body, updatedAt: saved });
+      onSaved({
+        ...entry,
+        ...photoSummary(draft.photos),
+        body,
+        updatedAt: saved,
+      });
       Keyboard.dismiss();
     } catch {
       Alert.alert('일기를 저장하지 못했어요. 다시 시도해 주세요.');
@@ -177,9 +182,10 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
                     }}
                   />
                 ) : !photos ? (
-                  <Text style={styles.muted}>사진을 불러오는 중이에요.</Text>
+                  <JournalPhotoPeek preview={entry} />
                 ) : (
                   <JournalPhotoPeek
+                    preview={entry}
                     photos={photos}
                     onOpen={(index) => setViewing({ photos, index })}
                   />

@@ -4,7 +4,7 @@ import { Alert } from 'react-native';
 import { dayKey, fromKey } from '../dates';
 import type { Entry } from '../store';
 import { useTodayDate } from '../useTodayDate';
-import { emptyPhotos, type EntryPhoto } from './entryPhotos';
+import { emptyPhotos, photoSummary, type EntryPhoto } from './entryPhotos';
 
 import { useJournalDraft } from './useJournalDraft';
 import { useJournalEntry } from './useJournalEntry';
@@ -157,7 +157,12 @@ export function useJournal(openDate?: string) {
           originalVersion: originalVersion ?? null,
         })
         .catch(() => Alert.alert('기기 초안을 정리하지 못했어요.'));
-      applySavedEntry({ ...entry, body: text, updatedAt: saved });
+      applySavedEntry({
+        ...entry,
+        ...photoSummary(draftPhotos),
+        body: text,
+        updatedAt: saved,
+      });
       cancelEdit();
     } catch {
       Alert.alert('일기를 저장하지 못했어요.');
@@ -200,6 +205,7 @@ export function useJournal(openDate?: string) {
         next.splice(index === -1 ? next.length : index, 0, {
           date,
           body: text,
+          ...photoSummary(photos),
           updatedAt: saved,
         });
         return next;

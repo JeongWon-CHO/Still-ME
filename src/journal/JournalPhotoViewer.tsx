@@ -1,5 +1,12 @@
+import {
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  X,
+  Square,
+} from 'lucide-react-native';
 import { useLayoutEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -9,6 +16,7 @@ import {
 } from 'react-native-gesture-handler';
 import Animated, {
   clamp,
+  interpolate,
   useReducedMotion,
   withTiming,
   useAnimatedStyle,
@@ -19,8 +27,7 @@ import {
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import { Button, color, styles, Text } from '../ui';
-import { PhotoStackCard } from './PhotoStackCard';
+import { color, styles } from '../ui';
 import { photoSource, type EntryPhoto } from './entryPhotos';
 
 const MAX_ZOOM = 4;
@@ -36,10 +43,12 @@ export function JournalPhotoViewer({
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(initialIndex);
+  const [overview, setOverview] = useState(false);
+  const ModeIcon = overview ? Square : LayoutGrid;
   const photo = photos[index];
   const photoCount = photos.length;
   const reducedMotion = useReducedMotion();
-  const swipe = useSharedValue(0);
+  const trackX = useSharedValue(0);
   const turning = useSharedValue(false);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const insets = useSafeAreaInsets();
@@ -47,19 +56,22 @@ export function JournalPhotoViewer({
   const pinchStart = useSharedValue({ scale: 1, x: 0, y: 0 });
   const pinching = useSharedValue(false);
   const { width, height } = viewport;
+  const pageX = -index * width;
   const verticalInset = Math.min(
     Math.max(insets.top, insets.bottom) + 70,
     height * 0.24,
   );
-  const fit = Math.max(
-    0,
-    Math.min(
-      (width - VIEWER_PADDING * (photoCount > 1 ? 5 : 2)) / photo.width,
-      (height - verticalInset * 2) / photo.height,
-    ),
-  );
-  const imageWidth = photo.width * fit;
-  const imageHeight = photo.height * fit;
+  function fittedSize(item: EntryPhoto) {
+    const fit = Math.max(
+      0,
+      Math.min(
+        (width - VIEWER_PADDING * 2) / item.width,
+        (height - verticalInset * 2) / item.height,
+      ),
+    );
+    return { width: item.width * fit, height: item.height * fit };
+  }
+  const { width: imageWidth, height: imageHeight } = fittedSize(photo);
 
   function positionImage(scale: number, x: number, y: number) {
     'worklet';
@@ -74,14 +86,14 @@ export function JournalPhotoViewer({
 
   useLayoutEffect(() => {
     transform.set({ scale: 1, x: 0, y: 0 });
-    swipe.set(0);
+    trackX.set(pageX);
     turning.set(false);
-  }, [index, transform, swipe, turning]);
+  }, [overview, index, pageX, transform, trackX, turning]);
 
   const pinch = usePinchGesture({
     onActivate: ({ focalX, focalY }) => {
       if (turning.get()) return;
-      swipe.set(0);
+      trackX.set(pageX);
       const current = transform.get();
       pinching.set(true);
       pinchStart.set({
@@ -113,12 +125,12 @@ export function JournalPhotoViewer({
         const atEdge =
           (translationX > 0 && index === 0) ||
           (translationX < 0 && index === photoCount - 1);
-        swipe.set(atEdge ? translationX * 0.2 : translationX);
+        trackX.set(pageX + (atEdge ? translationX * 0.2 : translationX));
       }
     },
     onDeactivate: ({ velocityX, canceled }) => {
       if (turning.get()) return;
-      const distance = swipe.get();
+      const distance = trackX.get() - pageX;
       const direction = distance < 0 ? 1 : -1;
       const next = index + direction;
       if (
@@ -131,121 +143,248 @@ export function JournalPhotoViewer({
         turning.set(true);
         if (reducedMotion) scheduleOnRN(setIndex, next);
         else
-          swipe.set(
-            withTiming(
-              -direction * width * 1.1,
-              { duration: 185 },
-              (finished) => {
-                if (finished) scheduleOnRN(setIndex, next);
-                else turning.set(false);
-              },
-            ),
+          trackX.set(
+            withTiming(-next * width, { duration: 185 }, (finished) => {
+              if (finished) scheduleOnRN(setIndex, next);
+              else turning.set(false);
+            }),
           );
       } else {
-        swipe.set(reducedMotion ? 0 : withTiming(0, { duration: 160 }));
+        trackX.set(
+          reducedMotion ? pageX : withTiming(pageX, { duration: 160 }),
+        );
       }
     },
   });
   const gestures = useSimultaneousGestures(pinch, pan);
-  const animatedStyle = useAnimatedStyle(() => {
+  const trackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: reducedMotion ? pageX : trackX.get() }],
+  }));
+  const pages = photos.map((_, i) => i);
+  const controlsY = photos.map(
+    (item) => (height + fittedSize(item).height) / 2 + 8,
+  );
+  const navigationStyle = useAnimatedStyle(() => ({
+    top:
+      width && photoCount > 1
+        ? interpolate(
+            reducedMotion
+              ? index
+              : clamp(-trackX.get() / width, 0, photoCount - 1),
+            pages,
+            controlsY,
+          )
+        : 0,
+    display: transform.get().scale > 1 ? 'none' : 'flex',
+  }));
+
+  function arrow(direction: -1 | 1) {
+    const next = index + direction;
+    const disabled = next < 0 || next >= photoCount;
+    const Icon = direction < 0 ? ChevronLeft : ChevronRight;
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={direction < 0 ? '이전 사진' : '다음 사진'}
+        disabled={disabled}
+        accessibilityState={{ disabled }}
+        style={({ pressed }) => [
+          photoStyles.arrow,
+          { opacity: disabled ? 0.22 : pressed ? 0.55 : 1 },
+        ]}
+        onPress={() => {
+          if (turning.get()) return;
+          if (reducedMotion) {
+            setIndex(next);
+            return;
+          }
+          turning.set(true);
+          trackX.set(
+            withTiming(-next * width, { duration: 185 }, (finished) => {
+              if (finished) scheduleOnRN(setIndex, next);
+              else turning.set(false);
+            }),
+          );
+        }}
+      >
+        <Icon size={22} color={color.ink} accessible={false} />
+      </Pressable>
+    );
+  }
+
+  const zoomStyle = useAnimatedStyle(() => {
     const { scale, x, y } = transform.get();
-    const offset = reducedMotion ? 0 : swipe.get();
-    return {
-      transform: [
-        { translateX: x + offset },
-        { translateY: y },
-        { rotate: clamp(offset / 20, -14, 14) + 'deg' },
-        { scale },
-      ],
-    };
+    return { transform: [{ translateX: x }, { translateY: y }, { scale }] };
   });
+  const neighborStyle = useAnimatedStyle(() => ({
+    opacity: transform.get().scale > 1 ? 0 : 1,
+  }));
 
   return (
     <GestureHandlerRootView style={styles.safe}>
-      <GestureDetector gesture={gestures}>
-        <View
-          style={photoStyles.viewer}
-          onLayout={({ nativeEvent }) => setViewport(nativeEvent.layout)}
-        >
-          {fit > 0 &&
-            photos.map(
-              (neighbor, position) =>
-                Math.abs(position - index) === 1 && (
-                  <PhotoStackCard
-                    key={neighbor.id}
-                    photo={neighbor}
-                    direction={position < index ? -1 : 1}
-                    width={imageWidth}
-                    height={imageHeight}
-                    swipe={swipe}
-                    transform={transform}
-                  />
-                ),
-            )}
-          {fit > 0 && (
-            <Animated.Image
-              accessible
-              accessibilityLabel={`첨부 사진 ${index + 1}/${photoCount}`}
-              accessibilityRole="adjustable"
-              accessibilityActions={[
-                { name: 'increment', label: '확대' },
-                { name: 'decrement', label: '축소' },
-              ]}
-              onAccessibilityAction={({ nativeEvent }) => {
-                const step =
-                  nativeEvent.actionName === 'increment' ? 0.5 : -0.5;
-                const scale = clamp(transform.get().scale + step, 1, MAX_ZOOM);
-                positionImage(scale, 0, 0);
-              }}
-              source={photoSource(photo)}
-              style={[
-                { width: imageWidth, height: imageHeight },
-                photoStyles.frontCard,
-                animatedStyle,
-              ]}
-              resizeMode="contain"
-            />
-          )}
-        </View>
-      </GestureDetector>
       <SafeAreaView
         edges={['top', 'left', 'right']}
         pointerEvents="box-none"
-        style={photoStyles.viewerControls}
+        style={[photoStyles.viewerControls, !overview && photoStyles.overlay]}
       >
-        <View style={photoStyles.close}>
-          <Button label="사진 닫기" onPress={onClose} />
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="사진 닫기"
+          onPress={onClose}
+          style={({ pressed }) => [
+            photoStyles.iconButton,
+            pressed && { opacity: 0.55 },
+          ]}
+        >
+          <X size={22} color={color.ink} accessible={false} />
+        </Pressable>
+        {photoCount > 1 && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              overview ? '사진 한 장씩 보기' : '사진 모아보기'
+            }
+            onPress={() => setOverview(!overview)}
+            style={({ pressed }) => [
+              photoStyles.iconButton,
+              pressed && { opacity: 0.55 },
+            ]}
+          >
+            <ModeIcon size={21} color={color.ink} accessible={false} />
+          </Pressable>
+        )}
       </SafeAreaView>
-      {photoCount > 1 && (
-        <SafeAreaView
-          edges={['bottom', 'left', 'right']}
-          style={photoStyles.navigation}
+      {overview ? (
+        <PhotoOverview
+          photos={photos}
+          onSelect={(position) => {
+            setIndex(position);
+            setOverview(false);
+          }}
+        />
+      ) : (
+        <GestureDetector gesture={gestures}>
+          <View
+            style={photoStyles.viewer}
+            onLayout={({ nativeEvent }) => setViewport(nativeEvent.layout)}
+          >
+            <Animated.View style={[StyleSheet.absoluteFill, trackStyle]}>
+              {imageWidth > 0 &&
+                photos.map((item, position) => {
+                  const current = position === index;
+                  const size = fittedSize(item);
+                  return (
+                    <Animated.Image
+                      key={item.id}
+                      accessible={current}
+                      accessibilityElementsHidden={!current}
+                      importantForAccessibility={current ? 'yes' : 'no'}
+                      accessibilityLabel={`첨부 사진 ${position + 1}/${photoCount}`}
+                      accessibilityRole="adjustable"
+                      accessibilityActions={[
+                        { name: 'increment', label: '확대' },
+                        { name: 'decrement', label: '축소' },
+                      ]}
+                      onAccessibilityAction={({ nativeEvent }) => {
+                        const step =
+                          nativeEvent.actionName === 'increment' ? 0.5 : -0.5;
+                        const scale = clamp(
+                          transform.get().scale + step,
+                          1,
+                          MAX_ZOOM,
+                        );
+                        positionImage(scale, 0, 0);
+                      }}
+                      source={photoSource(item)}
+                      style={[
+                        photoStyles.frontCard,
+                        size,
+                        {
+                          left: position * width + (width - size.width) / 2,
+                          top: (height - size.height) / 2,
+                        },
+                        current ? zoomStyle : neighborStyle,
+                      ]}
+                      resizeMode="contain"
+                    />
+                  );
+                })}
+            </Animated.View>
+          </View>
+        </GestureDetector>
+      )}
+      {!overview && photoCount > 1 && imageWidth > 0 && (
+        <Animated.View
+          style={[photoStyles.navigation, navigationStyle]}
           pointerEvents="box-none"
         >
-          <Button
-            label="이전 사진"
-            disabled={index === 0}
-            onPress={() => {
-              if (!turning.get()) setIndex(index - 1);
-            }}
-          />
-          <Text accessibilityLiveRegion="polite" style={styles.muted}>
-            {index + 1} / {photoCount}
-          </Text>
-          <Button
-            label="다음 사진"
-            disabled={index === photoCount - 1}
-            onPress={() => {
-              if (!turning.get()) setIndex(index + 1);
-            }}
-          />
-        </SafeAreaView>
+          {arrow(-1)}
+          <View
+            accessible
+            accessibilityLabel={`사진 ${photoCount}장 중 ${index + 1}번째`}
+            accessibilityLiveRegion="polite"
+            style={photoStyles.dots}
+          >
+            {photos.map((item, i) => (
+              <View
+                key={item.id}
+                style={[photoStyles.dot, { opacity: i === index ? 1 : 0.25 }]}
+              />
+            ))}
+          </View>
+          {arrow(1)}
+        </Animated.View>
       )}
     </GestureHandlerRootView>
   );
 }
 
+const GAP = 12;
+function PhotoOverview({
+  photos,
+  onSelect,
+}: {
+  photos: EntryPhoto[];
+  onSelect: (position: number) => void;
+}) {
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const totalRatio = photos.reduce(
+    (sum, item) => sum + item.height / item.width,
+    0,
+  );
+  const width = Math.min(
+    bounds.width,
+    (bounds.height - GAP * (photos.length - 1)) / totalRatio,
+  );
+  return (
+    <SafeAreaView
+      edges={['bottom', 'left', 'right']}
+      style={photoStyles.overview}
+    >
+      <View
+        style={photoStyles.column}
+        onLayout={({ nativeEvent }) => setBounds(nativeEvent.layout)}
+      >
+        {width > 0 &&
+          photos.map((item, i) => (
+            <Pressable
+              key={item.id}
+              accessibilityRole="button"
+              accessibilityLabel={`사진 ${i + 1} 크게 보기`}
+              onPress={() => onSelect(i)}
+              style={{ width, aspectRatio: item.width / item.height }}
+            >
+              <Image
+                source={photoSource(item)}
+                resizeMode="contain"
+                style={[StyleSheet.absoluteFill, { borderRadius: 16 }]}
+              />
+            </Pressable>
+          ))}
+      </View>
+    </SafeAreaView>
+  );
+}
 const photoStyles = StyleSheet.create({
   viewer: {
     flex: 1,
@@ -253,28 +392,48 @@ const photoStyles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'hidden',
   },
-  frontCard: { borderRadius: 16, zIndex: 3, backgroundColor: color.pale },
+  frontCard: {
+    borderRadius: 16,
+    position: 'absolute',
+    backgroundColor: color.pale,
+  },
   navigation: {
     position: 'absolute',
-    bottom: 0,
     left: 0,
     right: 0,
-    padding: VIEWER_PADDING,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
   },
+  arrow: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dots: { flexDirection: 'row', gap: 8 },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: color.ink },
+  overview: {
+    flex: 1,
+    paddingHorizontal: VIEWER_PADDING,
+    paddingBottom: VIEWER_PADDING,
+  },
+  column: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: GAP },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: color.canvas,
+    borderColor: color.line,
+    borderWidth: 1,
+  },
   viewerControls: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     padding: VIEWER_PADDING,
   },
-  close: {
-    alignSelf: 'flex-start',
-    borderRadius: 30,
-    backgroundColor: color.canvas,
-  },
+  overlay: { zIndex: 1, position: 'absolute', top: 0, left: 0, right: 0 },
 });
