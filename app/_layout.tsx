@@ -2,7 +2,7 @@ import { useFonts } from 'expo-font';
 import { Observe, ObserveRoot } from 'expo-observe';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { AppHeader } from '../src/AppHeader';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
 import { OfflineDraftScreen } from '../src/journal/OfflineDraftScreen';
@@ -65,12 +65,12 @@ function Navigation() {
   }
   if (!ready) {
     return (
-      <Page modal>
+      <View style={[styles.safe, { justifyContent: 'center' }]}>
         <ActivityIndicator
           color={color.ink}
           accessibilityLabel="로그인 상태 확인 중"
         />
-      </Page>
+      </View>
     );
   }
   return (

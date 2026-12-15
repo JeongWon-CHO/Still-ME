@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
@@ -171,6 +172,9 @@ export default function Settings() {
           <ChevronRight size={17} color={color.muted} accessible={false} />
         </View>
       </Pressable>
+      <Text style={[styles.muted, { textAlign: 'center' }]}>
+        버전 {Constants.expoConfig?.version}
+      </Text>
     </Page>
   );
 }

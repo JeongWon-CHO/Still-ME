@@ -26,6 +26,7 @@ export function RecordCardHeader({
   const disabled = busy || hideActions;
   const title = (
     <Text
+      pointerEvents="none"
       accessibilityRole={heading ? 'header' : undefined}
       style={[
         heading ? styles.heading : styles.muted,
@@ -74,7 +75,7 @@ export function RecordCardHeader({
       {actions}
     </>
   ) : (
-    <View style={[styles.row, headerStyles.row]}>
+    <View pointerEvents="box-none" style={[styles.row, headerStyles.row]}>
       {title}
       {actions}
     </View>

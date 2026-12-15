@@ -123,6 +123,15 @@ export default function Journal() {
         }
         renderItem={({ item: entry }) => (
           <View style={styles.card}>
+            {editing !== entry.date && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${dateLabel(entry.date)} 일기 상세 보기`}
+                disabled={busy}
+                onPress={() => setOpenEntryDate(entry.date)}
+                style={StyleSheet.absoluteFill}
+              />
+            )}
             <RecordCardHeader
               label={dateLabel(entry.date)}
               busy={busy}
@@ -143,7 +152,9 @@ export default function Journal() {
                 onSave={() => void update(entry)}
               />
             ) : (
-              <Text style={styles.body}>{entry.body}</Text>
+              <Text pointerEvents="none" style={styles.body}>
+                {entry.body}
+              </Text>
             )}
           </View>
         )}

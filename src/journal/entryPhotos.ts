@@ -15,3 +15,15 @@ export const emptyPhotos: EntryPhoto[] = [];
 export function photoSource(photo: EntryPhoto) {
   return { uri: 'data:image/jpeg;base64,' + photo.base64 };
 }
+
+export function previewRatio(photos: Pick<EntryPhoto, 'width' | 'height'>[]) {
+  if (!photos.length) return 1;
+  if (photos.length === 1) return photos[0].width / photos[0].height;
+  if (photos.every(({ width, height }) => width < height)) return 3 / 4;
+  if (photos.every(({ width, height }) => width > height)) return 4 / 3;
+  return 1;
+}
+
+export function photoSummary(photos: StoredEntryPhoto[]) {
+  return { photoCount: photos.length, photoRatio: previewRatio(photos) };
+}

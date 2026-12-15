@@ -1,7 +1,8 @@
+import type { Entry } from '../store';
 import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { color } from '../ui';
-import { photoSource, type EntryPhoto } from './entryPhotos';
+import { photoSource, previewRatio, type EntryPhoto } from './entryPhotos';
 
 const GAP = 8;
 const MAX_SIDE_INSET = 28;
@@ -9,18 +10,32 @@ const MAX_SIDE_INSET = 28;
 export function JournalPhotoPeek({
   photos,
   onOpen,
-}: {
-  photos: EntryPhoto[];
-  onOpen: (index: number) => void;
-}) {
+  preview,
+}:
+  | { preview: Entry; photos?: never; onOpen?: never }
+  | {
+      preview?: Entry;
+      photos: EntryPhoto[];
+      onOpen: (index: number) => void;
+    }) {
   const [width, setWidth] = useState(0);
-  if (!photos.length) return null;
+  const count = photos?.length ?? preview?.photoCount ?? 0;
+  if (!count) return null;
 
   function card(
-    photo: EntryPhoto,
+    photo: EntryPhoto | undefined,
     index: number,
     sizing: { width: number | '100%'; aspectRatio: number },
   ) {
+    if (!photo || !onOpen)
+      return (
+        <View
+          key={index}
+          style={[styles.card, sizing]}
+          accessible
+          accessibilityLabel="사진 불러오는 중"
+        />
+      );
     return (
       <Pressable
         key={photo.id}
@@ -38,11 +53,15 @@ export function JournalPhotoPeek({
     );
   }
 
-  if (photos.length === 1) {
-    return card(photos[0], 0, {
-      width: '100%',
-      aspectRatio: Math.max(1, photos[0].width / photos[0].height),
-    });
+  const aspectRatio = preview
+    ? photos
+      ? previewRatio(photos)
+      : (preview.photoRatio ?? 1)
+    : count === 1 && photos
+      ? Math.max(1, previewRatio(photos))
+      : 1.35;
+  if (count === 1) {
+    return card(photos?.[0], 0, { width: '100%', aspectRatio });
   }
 
   const sideInset = Math.min(MAX_SIDE_INSET, width * 0.09);
@@ -61,8 +80,11 @@ export function JournalPhotoPeek({
             { paddingHorizontal: sideInset },
           ]}
         >
-          {photos.map((photo, index) =>
-            card(photo, index, { width: cardWidth, aspectRatio: 1.35 }),
+          {Array.from({ length: count }, (_, index) =>
+            card(photos?.[index], index, {
+              width: cardWidth,
+              aspectRatio,
+            }),
           )}
         </ScrollView>
       )}
