@@ -57,7 +57,10 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write app src plugins eslint.config.mjs app.json package.json tsconfig.json .prettierrc.json",
-    "format:check": "prettier --check app src plugins eslint.config.mjs app.json package.json tsconfig.json .prettierrc.json"
+    "format:check": "prettier --check app src plugins eslint.config.mjs app.json package.json tsconfig.json .prettierrc.json",
+    "build:ios": "eas build --platform ios --profile production --local --output build/stillme.ipa",
+    "submit:ios": "eas submit --platform ios --profile production --path build/stillme.ipa",
+    "release:ios": "npm run build:ios && npm run submit:ios"
   },
   "private": true
 }
