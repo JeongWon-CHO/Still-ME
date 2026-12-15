@@ -41,5 +41,11 @@ yarn-error.*
 /ios
 /android
 
+# Local marketing assets and screenshot editor
+/marketing/
+
+# Supabase CLI local project state
+/supabase/.temp/
+
 # EAS local build output
 /build/

@@ -4,7 +4,15 @@ import expo from 'eslint-config-expo/flat.js';
 import prettier from 'eslint-config-prettier/flat';
 
 export default defineConfig([
-  globalIgnores(['ios/', 'android/', '.expo/', 'dist/', 'expo-env.d.ts']),
+  globalIgnores([
+    'ios/',
+    'android/',
+    '.expo/',
+    'dist/',
+    'expo-env.d.ts',
+    'marketing/screenshots/',
+    '.agents/skills/app-store-screenshots/template/',
+  ]),
   {
     files: ['app/**/*.{ts,tsx}', 'src/**/*.{ts,tsx}', 'plugins/**/*.js'],
     extends: [expo],
