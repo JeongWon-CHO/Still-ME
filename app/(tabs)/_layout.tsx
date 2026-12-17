@@ -1,3 +1,4 @@
+import { AccountScope, useAccountId } from '../../src/auth/AccountScope';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { isLoaded } from 'expo-font';
@@ -37,7 +38,12 @@ const tabs = [
 
 export default function DiaryLayout() {
   const { session } = useAuth();
-  return <DiarySession key={session?.user.id ?? 'guest'} />;
+  if (!session) return null;
+  return (
+    <AccountScope key={session.user.id} userId={session.user.id}>
+      <DiarySession />
+    </AccountScope>
+  );
 }
 
 function DiarySession() {
@@ -50,10 +56,8 @@ function DiarySession() {
 }
 
 function DiaryTabs() {
-  const { session } = useAuth();
-  const userId = session?.user.id;
+  const userId = useAccountId();
   useEffect(() => {
-    if (!userId) return;
     const retry = () => void retryJournalPhotoCleanup(userId).catch(() => {});
     retry();
     const subscription = AppState.addEventListener('change', (state) => {

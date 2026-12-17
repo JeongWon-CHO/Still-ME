@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { useAuth } from '../auth/AuthProvider';
+import { useAccountId } from '../auth/AccountScope';
 import { fromKey } from '../dates';
-import * as device from '../store';
+import type { Entry } from '../store';
+import type { Cycle } from '../dates';
+import type { EntryPhoto } from './entryPhotos';
 import {
   deleteAccountJournal,
   saveAccountJournal,
@@ -10,18 +12,8 @@ import {
 import { downloadJournalPhoto } from './journalPhotoStorage';
 import { fetchJournalEntry, fetchJournalRange } from './journalApi';
 
-const deviceJournal = {
-  loadEntry: device.loadEntry,
-  loadEntryPhotos: device.loadEntryPhotos,
-  loadEntriesInRange: device.loadEntriesInRange,
-  loadPastEntries: device.loadPastEntries,
-  saveEntry: device.saveEntry,
-  deleteEntry: device.deleteEntry,
-};
-
 export function useJournalEntry() {
-  const { session } = useAuth();
-  const userId = session?.user.id;
+  const userId = useAccountId();
   const client = useQueryClient();
   const { mutateAsync: save } = useMutation({
     mutationFn: saveAccountJournal,
@@ -32,8 +24,7 @@ export function useJournalEntry() {
     networkMode: 'always',
   });
 
-  return useMemo((): typeof deviceJournal => {
-    if (!userId) return deviceJournal;
+  return useMemo(() => {
     const key = ['journal-entry', userId];
     const queryOptions = { networkMode: 'always', retry: false } as const;
     const loadEntry = (date: string) => {
@@ -58,10 +49,10 @@ export function useJournalEntry() {
     };
     return {
       loadEntry,
-      async loadEntryPhotos(date) {
+      async loadEntryPhotos(date: string) {
         return (await loadEntry(date))?.photos ?? [];
       },
-      loadEntriesInRange(start, end) {
+      loadEntriesInRange(start: string, end: string) {
         return client.fetchQuery({
           ...queryOptions,
           queryKey: [...key, 'range', start, end],
@@ -69,7 +60,7 @@ export function useJournalEntry() {
             fetchJournalRange(userId, end, signal, start),
         });
       },
-      loadPastEntries(date, cycle, limit) {
+      loadPastEntries(date: string, cycle: Cycle, limit: number) {
         const match = {
           week: (value: string) =>
             fromKey(value).getDay() === fromKey(date).getDay(),
@@ -80,7 +71,7 @@ export function useJournalEntry() {
           ...queryOptions,
           queryKey: [...key, 'past', date, cycle, limit],
           queryFn: async ({ signal }) => {
-            const entries: device.Entry[] = [];
+            const entries: Entry[] = [];
             for (let offset = 0; entries.length < limit; offset += 100) {
               const rows = await fetchJournalRange(
                 userId,
@@ -97,9 +88,17 @@ export function useJournalEntry() {
         });
       },
       async saveEntry(
-        date,
-        body,
-        { onlyIfMissing = false, originalVersion, photos } = {},
+        date: string,
+        body: string,
+        {
+          onlyIfMissing = false,
+          originalVersion,
+          photos,
+        }: {
+          onlyIfMissing?: boolean;
+          originalVersion?: string;
+          photos?: EntryPhoto[];
+        } = {},
       ) {
         return save({
           userId,
@@ -110,7 +109,7 @@ export function useJournalEntry() {
           photos,
         });
       },
-      async deleteEntry(date) {
+      async deleteEntry(date: string) {
         await remove({ userId, date });
       },
     };

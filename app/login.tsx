@@ -1,5 +1,4 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
-import { useRouter } from 'expo-router';
 import { CircleAlert } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
@@ -16,15 +15,11 @@ import { useAuth } from '../src/auth/AuthProvider';
 import { color, Text } from '../src/ui';
 
 const providerButtonHeight = 52;
-const secondaryText = '#eee9e2';
 
 export default function Login() {
   const auth = useAuth();
-  const router = useRouter();
   const [appleAvailable, setAppleAvailable] = useState(false);
-  const [enteringGuest, setEnteringGuest] = useState(false);
-  const [navigateGuest, setNavigateGuest] = useState(false);
-  const disabled = !auth.configured || auth.pending !== null || enteringGuest;
+  const disabled = !auth.configured || auth.pending !== null;
   const notice =
     auth.message ??
     (!auth.configured ? '로그인 기능이 아직 연결되지 않았어요.' : null);
@@ -36,23 +31,6 @@ export default function Login() {
         .catch(() => {});
     }
   }, []);
-
-  async function continueAsGuest() {
-    if (auth.guest) {
-      router.dismissTo('/');
-      return;
-    }
-    setEnteringGuest(true);
-    try {
-      if (await auth.enterGuest()) setNavigateGuest(true);
-    } finally {
-      setEnteringGuest(false);
-    }
-  }
-
-  useEffect(() => {
-    if (auth.guest && navigateGuest) router.dismissTo('/');
-  }, [auth.guest, navigateGuest, router]);
 
   return (
     <View style={loginStyles.screen}>
@@ -157,23 +135,6 @@ export default function Login() {
               </Pressable>
               {auth.recent === 'google' && <RecentLoginChip />}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{
-                disabled: auth.pending !== null || enteringGuest,
-              }}
-              disabled={auth.pending !== null || enteringGuest}
-              onPress={() => void continueAsGuest()}
-              style={({ pressed }) => [
-                loginStyles.guest,
-                (pressed || auth.pending !== null || enteringGuest) &&
-                  loginStyles.dimmed,
-              ]}
-            >
-              <Text style={loginStyles.guestLabel}>
-                {auth.guest ? '기기 기록으로 돌아가기' : '로그인 없이 써보기'}
-              </Text>
-            </Pressable>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -279,12 +240,4 @@ const loginStyles = StyleSheet.create({
     backgroundColor: '#f5d98b',
   },
   recentLabel: { color: '#473612', fontSize: 11, fontWeight: '600' },
-  guest: {
-    alignSelf: 'center',
-    minHeight: 48,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  guestLabel: { color: secondaryText, fontSize: 14, textAlign: 'center' },
 });

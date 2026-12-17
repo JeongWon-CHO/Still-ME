@@ -10,7 +10,6 @@ import {
   type EntryWithPhotos,
 } from '../store';
 import { useJournalDraft } from '../journal/useJournalDraft';
-import { useAuth } from '../auth/AuthProvider';
 import { useJournalEntry } from '../journal/useJournalEntry';
 import { useTodayDate } from '../useTodayDate';
 
@@ -38,8 +37,6 @@ export function useToday() {
   const { loadEntry, loadPastEntries, saveEntry, deleteEntry } =
     useJournalEntry();
   const drafts = useJournalDraft();
-  const { session } = useAuth();
-  const canComposeOffline = Boolean(session);
   const [draftDate, setDraftDate] = useState<string>();
   const [draftDates, setDraftDates] = useState<string[]>([]);
   const isFocused = useIsFocused();
@@ -77,10 +74,7 @@ export function useToday() {
       try {
         const db = await getDatabase();
         const [entry, preference, stored, dates] = await Promise.all([
-          loadEntry(key).catch((error: unknown) => {
-            if (!canComposeOffline) throw error;
-            return undefined;
-          }),
+          loadEntry(key).catch(() => undefined),
           db.getFirstAsync<{ value: Cycle }>(
             "SELECT value FROM settings WHERE key = 'cycle'",
           ),
@@ -130,7 +124,7 @@ export function useToday() {
     return () => {
       active = false;
     };
-  }, [targetDate, isFocused, retry, loadEntry, drafts, canComposeOffline]);
+  }, [targetDate, isFocused, retry, loadEntry, drafts]);
 
   useEffect(() => {
     if (historyVersion === 0) return;
