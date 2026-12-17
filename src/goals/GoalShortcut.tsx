@@ -2,7 +2,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { ChevronRight, Sparkle } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useAuth } from '../auth/AuthProvider';
+import { useAccountId } from '../auth/AccountScope';
 import { color, styles, Text } from '../ui';
 import { useRecordOnline } from './RecordConnection';
 import { goalSeason } from './rules';
@@ -10,7 +10,7 @@ import { loadGoalYear } from './storage';
 
 export function GoalShortcut({ today }: { today: Date }) {
   const router = useRouter();
-  const owner = useAuth().session?.user.id ?? 'guest';
+  const owner = useAccountId();
   const online = useRecordOnline();
   const { currentYear, nextYear, midyear } = goalSeason(today);
   const year = nextYear ?? currentYear;

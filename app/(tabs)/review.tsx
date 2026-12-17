@@ -28,7 +28,7 @@ import {
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/AppHeader';
-import { useAuth } from '../../src/auth/AuthProvider';
+import { useAccountId } from '../../src/auth/AccountScope';
 import {
   Cycle,
   dateLabel,
@@ -102,8 +102,8 @@ export default function Reviews() {
     openedOn: Date;
   }>();
   const close = useCallback(() => setSelection(undefined), []);
-  const userId = useAuth().session?.user.id;
-  const owner = userId ?? 'guest';
+  const userId = useAccountId();
+  const owner = userId;
   const opening = useRef(false);
 
   async function open(cycle: Cycle, period?: string) {
@@ -175,8 +175,8 @@ function ReviewDetail({
   onClose: () => void;
 }) {
   const { loadEntriesInRange } = useJournalEntry();
-  const userId = useAuth().session?.user.id;
-  const owner = userId ?? 'guest';
+  const userId = useAccountId();
+  const owner = userId;
   const online = useRecordOnline();
   const [week, setWeek] = useState(0);
   const [answers, setAnswers] = useState<string[]>([]);

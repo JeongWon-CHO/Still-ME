@@ -21,7 +21,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { useAuth } from '../auth/AuthProvider';
+import { useAccountId } from '../auth/AccountScope';
 import { supabase } from '../auth/supabase';
 import { Button, color, Page, Text, styles } from '../ui';
 
@@ -31,15 +31,13 @@ export function useRecordOnline() {
   return useContext(Connection);
 }
 
-const connectionMessage =
-  '로그인 상태에서는 인터넷에 연결해야 목표와 회고를 이용할 수 있어요.';
+const connectionMessage = '인터넷에 연결해야 목표와 회고를 이용할 수 있어요.';
 
 function isOnline(state: NetworkState) {
   return state.isConnected === true && state.isInternetReachable !== false;
 }
 
-export async function requireRecordConnection(userId?: string) {
-  if (!userId) return;
+export async function requireRecordConnection(userId: string) {
   const state = await getNetworkStateAsync().catch(() => ({}));
   if (!isOnline(state)) throw new Error(connectionMessage);
   const account = await supabase?.auth.getUser();
@@ -55,8 +53,7 @@ export function RecordConnection({
   onBack?: () => void;
   topInset?: boolean;
 }) {
-  const { session } = useAuth();
-  const userId = session?.user.id;
+  const userId = useAccountId();
   const [status, setStatus] = useState<
     'checking' | 'retrying' | 'online' | 'offline'
   >('checking');
@@ -65,7 +62,6 @@ export function RecordConnection({
   const retry = useRef<() => void>(undefined);
 
   useEffect(() => {
-    if (!userId) return;
     let active = true;
     let revision = 0;
     function refresh() {
@@ -108,11 +104,9 @@ export function RecordConnection({
 
   useFocusEffect(
     useCallback(() => {
-      if (userId) refreshOnFocus.current?.();
-    }, [userId]),
+      refreshOnFocus.current?.();
+    }, []),
   );
-
-  if (!userId) return children;
 
   const online = status === 'online';
   return (

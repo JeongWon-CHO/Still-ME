@@ -5,7 +5,6 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { AppHeader } from '../src/AppHeader';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
-import { OfflineDraftScreen } from '../src/journal/OfflineDraftScreen';
 import { Button, color, Page, styles, Text } from '../src/ui';
 
 Observe.configure({
@@ -25,15 +24,8 @@ const fontAssets = {
 };
 
 function Navigation() {
-  const {
-    ready,
-    storageError,
-    waitingForSession,
-    offlineUserId,
-    retryStartup,
-    session,
-    guest,
-  } = useAuth();
+  const { ready, storageError, waitingForSession, retryStartup, session } =
+    useAuth();
   if (storageError) {
     return (
       <Page modal>
@@ -41,15 +33,6 @@ function Navigation() {
         <Text style={styles.body}>기기 저장소를 열지 못했어요.</Text>
         <Button label="다시 시도" onPress={retryStartup} />
       </Page>
-    );
-  }
-  if (waitingForSession && offlineUserId) {
-    return (
-      <OfflineDraftScreen
-        key={offlineUserId}
-        userId={offlineUserId}
-        onRetry={retryStartup}
-      />
     );
   }
   if (waitingForSession) {
@@ -75,8 +58,8 @@ function Navigation() {
   }
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={guest || Boolean(session)}>
-        <Stack.Screen name="(guest)" />
+      <Stack.Protected guard={Boolean(session)}>
+        <Stack.Screen name="(tabs)" />
         <Stack.Screen name="yearly-goals" />
       </Stack.Protected>
       <Stack.Protected guard={!session}>

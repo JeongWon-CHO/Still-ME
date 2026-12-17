@@ -1,3 +1,4 @@
+import { AccountScope } from '../src/auth/AccountScope';
 import * as Crypto from 'expo-crypto';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Ellipsis, Plus } from 'lucide-react-native';
@@ -50,16 +51,19 @@ export default function YearlyGoals() {
     if (router.canGoBack()) router.back();
     else router.replace('/review');
   };
+  if (!userId) return null;
   return (
-    <RecordConnection key={userId ?? 'guest'} onBack={back}>
-      <Goals
-        year={year}
-        today={today}
-        userId={userId}
-        startCheckIn={checkIn === '1'}
-        onBack={back}
-      />
-    </RecordConnection>
+    <AccountScope userId={userId} key={userId}>
+      <RecordConnection onBack={back}>
+        <Goals
+          year={year}
+          today={today}
+          userId={userId}
+          startCheckIn={checkIn === '1'}
+          onBack={back}
+        />
+      </RecordConnection>
+    </AccountScope>
   );
 }
 
@@ -75,12 +79,12 @@ function Goals({
 }: {
   year: number;
   today: Date;
-  userId?: string;
+  userId: string;
   startCheckIn: boolean;
   onBack: () => void;
 }) {
   const online = useRecordOnline();
-  const owner = userId ?? 'guest';
+  const owner = userId;
   const { currentYear, midyear: checkInSeason } = goalSeason(today);
   const midyear = year === currentYear && checkInSeason;
   const upcoming = year > currentYear;

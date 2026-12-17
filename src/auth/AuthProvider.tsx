@@ -23,22 +23,18 @@ import { sessionStorageKey, supabase } from './supabase';
 type Provider = 'google' | 'apple';
 
 const redirectTo = 'stillme://auth/callback';
-const guestKey = 'guest-mode';
 const recentKey = 'recent-login-provider';
 
 type Auth = {
   ready: boolean;
   storageError: boolean;
   waitingForSession: boolean;
-  offlineUserId: string | null;
   configured: boolean;
   session: Session | null;
-  guest: boolean;
   recent: Provider | null;
   pending: Provider | null;
   message: string | null;
   retryStartup: () => void;
-  enterGuest: () => Promise<boolean>;
   signIn: (provider: Provider) => Promise<void>;
   completeGoogle: (code: string, flowId?: string) => Promise<boolean>;
   reportGoogleFailure: (errorCode: unknown, description: unknown) => void;
@@ -52,10 +48,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(
     supabase ? undefined : null,
   );
-  const [guest, setGuest] = useState<boolean>();
   const [recent, setRecent] = useState<Provider | null>(null);
   const [storageError, setStorageError] = useState(false);
-  const [offlineUserId, setOfflineUserId] = useState<string | null>(null);
   const [waitingForSession, setWaitingForSession] = useState(false);
   const [storageAttempt, setStorageAttempt] = useState(0);
   const [pending, setPending] = useState<Provider | null>(null);
@@ -77,13 +71,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     let authEvent = 0;
     void finishDeletedAccountCleanup().catch(() => {});
-    void Promise.all([
-      authStorage.getItem(guestKey),
-      authStorage.getItem(recentKey),
-    ])
-      .then(([storedGuest, storedRecent]) => {
+    void authStorage
+      .getItem(recentKey)
+      .then((storedRecent) => {
         if (!active) return;
-        setGuest(storedGuest === '1');
         if (storedRecent === 'google' || storedRecent === 'apple') {
           setRecent(storedRecent);
         }
@@ -110,11 +101,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .then((storedSession) => {
             if (!active || revision !== authEvent) return;
             setWaitingForSession(Boolean(storedSession));
-            const stored = storedSession
-              ? (JSON.parse(storedSession) as Partial<Session>)
-              : null;
-            const id = stored?.user?.id;
-            setOfflineUserId(typeof id === 'string' && id ? id : null);
             setSession(null);
           })
           .catch(() => {
@@ -123,9 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
       setWaitingForSession(false);
-      setOfflineUserId(null);
       if (event === 'SIGNED_OUT' && hadSession.current && !signingOut.current) {
-        setGuest(false);
         setMessage('로그인이 만료됐어요. 다시 로그인해 주세요.');
       }
       hadSession.current = nextSession !== null;
@@ -168,7 +152,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [appleSubject]);
 
   const rememberSignIn = useCallback(async (provider: Provider) => {
-    setGuest(false);
     setRecent(provider);
     await authStorage.setItem(recentKey, provider).catch(() => {});
   }, []);
@@ -198,7 +181,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const result = (async () => {
         try {
           // The browser result and Android deep link can both deliver this code.
-          await authStorage.removeItem(guestKey);
           const { data, error } = await auth.exchangeCodeForSession(
             code,
             flowId ? { flowId } : undefined,
@@ -208,7 +190,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await rememberSignIn('google');
           return true;
         } catch (error) {
-          if (guest) await authStorage.setItem(guestKey, '1').catch(() => {});
           reportGoogleFailure(
             typeof error === 'object' && error && 'code' in error
               ? error.code
@@ -221,7 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       googleExchange.current = { code, result };
       return result;
     },
-    [guest, rememberSignIn, reportGoogleFailure],
+    [rememberSignIn, reportGoogleFailure],
   );
 
   async function signIn(provider: Provider) {
@@ -242,7 +223,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (!credential) return;
 
           try {
-            await authStorage.removeItem(guestKey);
             const { data, error } = await supabase.auth.signInWithIdToken({
               provider: 'google',
               token: credential.idToken,
@@ -311,7 +291,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
       });
       if (!credential.identityToken) throw new Error('Missing Apple ID token');
-      await authStorage.removeItem(guestKey);
       const { data, error } = await supabase.auth.signInWithIdToken({
         provider: 'apple',
         token: credential.identityToken,
@@ -328,7 +307,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ) {
         return;
       }
-      if (guest) await authStorage.setItem(guestKey, '1').catch(() => {});
       setMessage('로그인하지 못했어요. 연결을 확인하고 다시 시도해 주세요.');
     } finally {
       signingIn.current = false;
@@ -336,25 +314,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function enterGuest() {
-    if (signingIn.current) return false;
-    try {
-      await authStorage.setItem(guestKey, '1');
-      setGuest(true);
-      setMessage(null);
-      return true;
-    } catch {
-      setMessage('기기 저장소를 열지 못했어요. 다시 시도해 주세요.');
-      return false;
-    }
-  }
-
   async function signOut() {
     if (!supabase || signingOut.current) return;
     signingOut.current = true;
     try {
-      await authStorage.removeItem(guestKey);
-      setGuest(false);
       setMessage(null);
       const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error && hadSession.current) throw error;
@@ -375,7 +338,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setRecent(null);
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
       await nativeGoogleSignIn?.signOut().catch(() => {});
-      setGuest(false);
       setSession(null);
       await finishDeletedAccountCleanup().catch(() => {});
     } finally {
@@ -386,13 +348,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        ready: guest !== undefined && session !== undefined,
+        ready: session !== undefined,
         storageError,
         waitingForSession,
-        offlineUserId,
         configured: supabase !== null,
         session: session ?? null,
-        guest: guest === true,
         recent,
         pending,
         message,
@@ -402,7 +362,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (supabase) setSession(undefined);
           setStorageAttempt((count) => count + 1);
         },
-        enterGuest,
         signIn,
         completeGoogle,
         reportGoogleFailure,

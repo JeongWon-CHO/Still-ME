@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { Alert, AppState } from 'react-native';
-import { useAuth } from '../auth/AuthProvider';
+import { useAccountId } from '../auth/AccountScope';
 import {
   deleteDraft,
   listDraftDates,
@@ -27,9 +27,8 @@ function enqueue(key: string, write: () => Promise<void>) {
   return next;
 }
 
-export function useJournalDraft(offlineUserId?: string) {
-  const { session } = useAuth();
-  const owner = session?.user.id ?? offlineUserId ?? 'guest';
+export function useJournalDraft() {
+  const owner = useAccountId();
 
   const drafts = useMemo(() => {
     const prefix = owner + ':';

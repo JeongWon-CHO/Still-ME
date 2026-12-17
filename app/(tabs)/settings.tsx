@@ -3,7 +3,6 @@ import { useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, Switch, View } from 'react-native';
-import { useAuth } from '../../src/auth/AuthProvider';
 import { AppHeader } from '../../src/AppHeader';
 import { ensurePermission, scheduleReminders } from '../../src/reminders';
 import { getDatabase, setSetting } from '../../src/store';
@@ -11,7 +10,6 @@ import { color, Page, styles, Text } from '../../src/ui';
 
 export default function Settings() {
   const router = useRouter();
-  const { session } = useAuth();
   const [diary, setDiary] = useState(false);
   const [review, setReview] = useState(false);
   const [ready, setReady] = useState(false);
@@ -94,13 +92,11 @@ export default function Settings() {
       </Text>
       <Pressable
         accessibilityRole="button"
-        onPress={() => router.push(session ? '/account' : '/login')}
+        onPress={() => router.push('/account')}
         style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}
       >
         <View style={styles.row}>
-          <Text style={styles.body}>
-            {session ? '계정 관리' : '로그인하기'}
-          </Text>
+          <Text style={styles.body}>계정 관리</Text>
           <ChevronRight size={17} color={color.muted} accessible={false} />
         </View>
       </Pressable>
@@ -142,19 +138,6 @@ export default function Settings() {
           <Text style={styles.muted}>알림 설정을 불러오지 못했어요.</Text>
         )}
       </View>
-      {!session && (
-        <>
-          <Text style={styles.heading} accessibilityRole="header">
-            기록 보관
-          </Text>
-          <View style={styles.card}>
-            <Text style={styles.body}>이 기기에 보관 중</Text>
-            <Text style={styles.muted}>
-              앱을 삭제하면 이 기기에 저장한 일기와 회고를 잃을 수 있어요.
-            </Text>
-          </View>
-        </>
-      )}
       <Text style={styles.heading} accessibilityRole="header">
         앱 정보
       </Text>
