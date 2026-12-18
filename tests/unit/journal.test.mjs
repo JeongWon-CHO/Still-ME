@@ -366,3 +366,29 @@ test('a different device can still conflict after a local save advances the draf
   expect(saveJournalEntry).not.toHaveBeenCalled();
   expect(await loadDraft(userId, date)).toEqual(editor.read().draft);
 });
+
+test('discarding a pending edit removes only that owner and date, even after the timer', async () => {
+  vi.useFakeTimers();
+  const drafts = createDraftQueue(userId);
+  const saved = { body: 'restored', photos: [], originalVersion: 'v1' };
+  const changed = { ...saved, body: 'edited' };
+  await saveDraft(userId, date, saved);
+  await saveDraft('other', date, saved);
+  await saveDraft(userId, '2026-12-17', saved);
+  drafts.change(date, changed);
+  await drafts.complete(date, changed);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(await drafts.load(date)).toBeNull();
+  expect(await loadDraft('other', date)).toEqual(saved);
+  expect(await loadDraft(userId, '2026-12-17')).toEqual(saved);
+});
+test('discard does not delete a newer edit from another screen', async () => {
+  const first = createDraftQueue(userId),
+    second = createDraftQueue(userId);
+  const original = { body: 'restored', photos: [], originalVersion: 'v1' };
+  const latest = { ...original, photos: [photo('new')] };
+  await saveDraft(userId, date, original);
+  second.change(date, latest);
+  await first.complete(date, original);
+  expect(await first.load(date)).toEqual(latest);
+});

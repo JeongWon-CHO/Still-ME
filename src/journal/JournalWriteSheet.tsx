@@ -1,3 +1,5 @@
+import type { EntryWithPhotos } from '../store';
+import { useJournalDiscard } from './useJournalDiscard';
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -52,7 +54,8 @@ export function JournalWriteSheet({
   const [progress] = useState(() => new Animated.Value(0));
   const reduceMotion = useRef(false);
   const closing = useRef(false);
-  const createdVersion = useRef<string | null>(null);
+  const created = useRef<EntryWithPhotos | null>(null);
+  const discard = useJournalDiscard(editor.read, drafts.complete);
   const insets = useSafeAreaInsets();
   const bottomInset = initialWindowMetrics?.insets.bottom ?? insets.bottom;
   const { height: windowHeight, fontScale } = useWindowDimensions();
@@ -79,7 +82,7 @@ export function JournalWriteSheet({
       .load(date)
       .then((stored) => {
         if (!active) return;
-        createdVersion.current = null;
+        created.current = null;
         editor.set({ date, draft: stored ?? initialDraft() });
       })
       .catch(() => {
@@ -113,7 +116,13 @@ export function JournalWriteSheet({
   }
 
   function cancel() {
-    if (!busy) dismiss();
+    if (busy || closing.current || discard.busy) return;
+    if (!expanded || !draft) dismiss();
+    else
+      discard.request(created.current, () => {
+        editor.finish();
+        dismiss();
+      });
   }
 
   function expand() {
@@ -191,14 +200,16 @@ export function JournalWriteSheet({
                     body={body}
                     photos={photos}
                     photosEnabled={photosEnabled}
-                    busy={busy || !draft}
+                    busy={busy || discard.busy || !draft}
                     placeholder="그날의 하루를 기록해 보세요"
                     onChange={(body) => editor.change(date, { body })}
                     onChangePhotos={(photos) => editor.change(date, { photos })}
                     onCancel={cancel}
                     onSave={async () => {
                       if (!draft || closing.current) return;
-                      if (originalVersion !== createdVersion.current) {
+                      if (
+                        originalVersion !== (created.current?.updatedAt ?? null)
+                      ) {
                         Alert.alert(
                           '수정하던 일기가 더 이상 없어요. 초안은 기기에 남아 있어요.',
                         );
@@ -209,7 +220,12 @@ export function JournalWriteSheet({
                       if (!version) return;
                       const outcome = complete(version);
                       if (outcome === 'continued')
-                        createdVersion.current = version;
+                        created.current = {
+                          date,
+                          body: body.trim(),
+                          photos,
+                          updatedAt: version,
+                        };
                       if (outcome === 'unchanged') dismiss();
                     }}
                   />
@@ -238,6 +254,7 @@ export function JournalWriteSheet({
           )}
         </Animated.View>
       </View>
+      {discard.dialog}
     </Modal>
   );
 }

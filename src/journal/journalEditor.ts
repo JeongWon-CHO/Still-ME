@@ -111,3 +111,36 @@ export function createJournalEditor<T extends EditorState>(
     },
   };
 }
+
+export type JournalOriginal = Entry & { photos?: EntryPhoto[] };
+export function hasJournalChanges(
+  draft: JournalDraft,
+  original: JournalOriginal | null,
+) {
+  if (!original)
+    return (
+      draft.originalVersion !== null ||
+      draft.body.length > 0 ||
+      draft.photos.length > 0
+    );
+  const photos = original.photos;
+  if (!photos && (original.photoCount || draft.photos.length)) return true;
+  return (
+    draft.originalVersion !== original.updatedAt ||
+    draft.body !== original.body ||
+    draft.photos.length !== (photos?.length ?? 0) ||
+    draft.photos.some((photo, index) => photo.id !== photos?.[index].id)
+  );
+}
+
+export async function discardJournalDraft(
+  read: () => EditorState,
+  target: EditorState,
+  complete: (date: string, draft: JournalDraft) => Promise<void>,
+) {
+  const matches = () =>
+    read().date === target.date && read().draft === target.draft;
+  if (!target.draft || !matches()) return false;
+  await complete(target.date, target.draft);
+  return matches();
+}

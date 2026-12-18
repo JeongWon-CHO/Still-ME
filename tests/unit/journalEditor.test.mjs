@@ -4,6 +4,8 @@ import {
   initialDraft,
   restoreDraft,
   hasDraft,
+  hasJournalChanges,
+  discardJournalDraft,
   keepLocalDraft,
 } from '../../src/journal/journalEditor';
 const entry = {
@@ -151,3 +153,68 @@ test.each([date, '2026-12-19'])(
     expect(change).not.toHaveBeenCalled();
   },
 );
+
+test('new drafts confirm only when there is content or a missing original', () => {
+  expect(hasJournalChanges(initialDraft(), null)).toBe(false);
+  for (const patch of [
+    { body: 'new' },
+    { photos: entry.photos },
+    { originalVersion: 'v1' },
+  ]) {
+    expect(hasJournalChanges({ ...initialDraft(), ...patch }, null)).toBe(true);
+  }
+});
+test('undoing changes skips confirmation, but stale versions and reordered photos do not', () => {
+  const original = { ...entry, photos: [...entry.photos, { id: 'b' }] };
+  const restored = initialDraft(original);
+  expect(
+    hasJournalChanges({ ...restored, photos: [...restored.photos] }, original),
+  ).toBe(false);
+  for (const patch of [
+    { body: '' },
+    { photos: [] },
+    { photos: [...restored.photos].reverse() },
+    { originalVersion: 'v0' },
+    { originalVersion: null },
+  ]) {
+    expect(hasJournalChanges({ ...restored, ...patch }, original)).toBe(true);
+  }
+});
+
+test('failed discard leaves the exact edit available for retry', async () => {
+  const { editor } = setup();
+  const target = editor.read();
+  const remove = vi
+    .fn()
+    .mockRejectedValueOnce(Error('sqlite'))
+    .mockResolvedValueOnce(undefined);
+  await expect(
+    discardJournalDraft(editor.read, target, remove),
+  ).rejects.toThrow('sqlite');
+  expect(editor.read()).toBe(target);
+  expect(await discardJournalDraft(editor.read, target, remove)).toBe(true);
+  expect(remove).toHaveBeenCalledWith(date, draft);
+});
+test('stale discard confirmation cannot remove or close a new edit', async () => {
+  const { editor } = setup();
+  const remove = vi.fn();
+  const target = editor.read();
+  editor.change(date, { body: 'new' });
+  expect(await discardJournalDraft(editor.read, target, remove)).toBe(false);
+  expect(remove).not.toHaveBeenCalled();
+  const pending = Promise.withResolvers();
+  const removing = discardJournalDraft(
+    editor.read,
+    editor.read(),
+    () => pending.promise,
+  );
+  editor.change(date, { body: 'newer' });
+  pending.resolve();
+  expect(await removing).toBe(false);
+  expect(editor.read().draft.body).toBe('newer');
+});
+test('a restored list draft confirms if the original photo IDs are unknown', () => {
+  expect(
+    hasJournalChanges(draft, { ...entry, photos: undefined, photoCount: 1 }),
+  ).toBe(true);
+});

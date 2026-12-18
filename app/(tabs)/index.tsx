@@ -24,7 +24,6 @@ export default function Today() {
   const [pendingDelete, setPendingDelete] =
     useState<Pick<Entry, 'date' | 'updatedAt'>>();
   const [deleteError, setDeleteError] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
   const savedEntry = today.editing ? null : today.entry;
 
   async function confirmDelete() {
@@ -101,11 +100,9 @@ export default function Today() {
                 onSave={today.save}
                 saveLabel={today.editing ? '변경 사항 저장' : '저장'}
                 onCancel={
-                  today.isDraftOpen
-                    ? () => setDiscarding(true)
-                    : today.editing
-                      ? today.cancelEdit
-                      : undefined
+                  today.isDraftOpen || today.editing
+                    ? today.cancelEdit
+                    : undefined
                 }
               />
             )}
@@ -137,28 +134,7 @@ export default function Today() {
           />
         </>
       )}
-      {discarding && (
-        <Dialog
-          title="작성하던 내용을 어떻게 할까요?"
-          onClose={() => setDiscarding(false)}
-        >
-          <Button
-            label="초안으로 남기기"
-            primary
-            onPress={() => {
-              setDiscarding(false);
-              today.cancelEdit();
-            }}
-          />
-          <Button
-            label="변경 내용 버리기"
-            onPress={() => {
-              setDiscarding(false);
-              void today.discardDraft();
-            }}
-          />
-        </Dialog>
-      )}
+      {today.discardDialog}
       {today.entry && pendingDelete?.date === today.date && (
         <Dialog
           title="일기를 삭제할까요?"

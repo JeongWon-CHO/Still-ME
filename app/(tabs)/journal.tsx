@@ -30,6 +30,7 @@ export default function Journal() {
     error,
     editing,
     cancelEdit,
+    discardDialog,
     draft,
     setDraft,
     draftPhotos,
@@ -148,7 +149,7 @@ export default function Journal() {
                 busy={busy}
                 onChange={setDraft}
                 onChangePhotos={setDraftPhotos}
-                onCancel={cancelEdit}
+                onCancel={() => cancelEdit(entry)}
                 onSave={() => void update(entry)}
               />
             ) : (
@@ -159,6 +160,7 @@ export default function Journal() {
           </View>
         )}
       />
+      {discardDialog}
       {openEntry && (
         <JournalEntryModal
           entry={openEntry}

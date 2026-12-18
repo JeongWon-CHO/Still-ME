@@ -1,3 +1,4 @@
+import { useJournalDiscard } from './useJournalDiscard';
 import type { JournalDraft } from './draftStore';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
@@ -23,6 +24,8 @@ export function useJournal(openDate?: string) {
   const [state, editor] = useJournalEditor<EditorState>(drafts.change, {
     date: '',
   });
+  const discard = useJournalDiscard(editor.read, drafts.complete);
+  const originalPhotos = useRef<EntryPhoto[] | undefined>(undefined);
   const editing = state.draft ? state.date : undefined;
   const today = useTodayDate();
   const [browsedMonth, setBrowsedMonth] = useState<Date>();
@@ -91,12 +94,15 @@ export function useJournal(openDate?: string) {
     setBusy(true);
     let loadingPhotos = false;
     try {
+      let loaded: EntryPhoto[] | undefined;
       await editor.restore(entry.date, () =>
-        restoreDraft(drafts.load, entry, (date) => {
+        restoreDraft(drafts.load, entry, async (date) => {
           loadingPhotos = true;
-          return loadEntryPhotos(date);
+          loaded = await loadEntryPhotos(date);
+          return loaded;
         }),
       );
+      originalPhotos.current = loaded;
     } catch {
       Alert.alert(
         loadingPhotos
@@ -109,8 +115,12 @@ export function useJournal(openDate?: string) {
     }
   }
 
-  function cancelEdit() {
-    editor.finish();
+  function cancelEdit(entry: Entry) {
+    if (working.current || editor.read().date !== entry.date) return;
+    discard.request(
+      { ...entry, photos: originalPhotos.current },
+      editor.finish,
+    );
   }
 
   const goToMonth = useCallback(
@@ -158,6 +168,7 @@ export function useJournal(openDate?: string) {
       });
       if (!updated) return;
       const { photos, ...saved } = updated;
+      originalPhotos.current = photos;
       applySavedEntry({ ...entry, ...saved, ...photoSummary(photos) });
       if (complete(updated.updatedAt) === 'unchanged') editor.finish();
     } catch {
@@ -264,12 +275,13 @@ export function useJournal(openDate?: string) {
     error,
     editing,
     cancelEdit,
+    discardDialog: discard.dialog,
     draft: state.draft?.body ?? '',
     setDraft: (body: string) => editor.change(state.date, { body }),
     draftPhotos: state.draft?.photos ?? emptyPhotos,
     setDraftPhotos: (photos: EntryPhoto[]) =>
       editor.change(state.date, { photos }),
-    busy,
+    busy: busy || discard.busy,
     edit,
     move,
     goToMonth,

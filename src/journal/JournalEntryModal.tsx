@@ -1,3 +1,4 @@
+import { useJournalDiscard } from './useJournalDiscard';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -41,6 +42,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
   const [{ draft }, editor] = useJournalEditor<EditorState>(drafts.change, {
     date: entry.date,
   });
+  const discard = useJournalDiscard(editor.read, drafts.complete);
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
 
@@ -60,11 +62,13 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
   }, [entry.date, retry, loadEntryPhotos]);
 
   function close() {
-    if (writing.current) return;
-    if (draft) {
-      Keyboard.dismiss();
-      editor.finish();
-    } else if (viewing) setViewing(undefined);
+    if (writing.current || discard.busy) return;
+    if (viewing) setViewing(undefined);
+    else if (draft)
+      discard.request({ ...entry, photos }, () => {
+        Keyboard.dismiss();
+        editor.finish();
+      });
     else onClose();
   }
 
@@ -148,7 +152,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
               <EntryEditor
                 body={draft.body}
                 photos={draft.photos}
-                busy={saving}
+                busy={saving || discard.busy}
                 onChange={(body) => editor.change(entry.date, { body })}
                 onChangePhotos={(photos) =>
                   editor.change(entry.date, { photos })
@@ -181,6 +185,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
           </Page>
         </KeyboardAvoidingView>
       )}
+      {discard.dialog}
     </Modal>
   );
 }
