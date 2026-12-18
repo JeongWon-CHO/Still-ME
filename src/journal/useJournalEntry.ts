@@ -109,8 +109,8 @@ export function useJournalEntry() {
           photos,
         });
       },
-      async deleteEntry(date: string) {
-        await remove({ userId, date });
+      deleteEntry({ date, updatedAt }: Pick<Entry, 'date' | 'updatedAt'>) {
+        return remove({ userId, date, originalVersion: updatedAt });
       },
     };
   }, [client, remove, save, userId]);

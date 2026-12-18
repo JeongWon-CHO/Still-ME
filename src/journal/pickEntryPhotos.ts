@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import { MAX_PHOTO_BASE64_LENGTH, type EntryPhoto } from './entryPhotos';
+import { isValidPhotoData, type EntryPhoto } from './entryPhotos';
 
 const MAX_DIMENSION = 1600;
 
@@ -31,7 +31,7 @@ async function preparePhoto(uri: string): Promise<EntryPhoto> {
           base64: true,
         });
         removeCachedImage(result.uri);
-        if (result.base64 && result.base64.length <= MAX_PHOTO_BASE64_LENGTH) {
+        if (result.base64 && isValidPhotoData(result.base64)) {
           return {
             id: randomUUID(),
             base64: result.base64,

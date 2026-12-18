@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import { Alert, Modal, StyleSheet, View } from 'react-native';
 import { dateLabel } from '../../src/dates';
 import { Dialog } from '../../src/Dialog';
 import type { EntryPhoto } from '../../src/journal/entryPhotos';
@@ -21,14 +21,22 @@ export default function Today() {
     photos: EntryPhoto[];
     index: number;
   }>();
-  const [deleteDate, setDeleteDate] = useState<string>();
+  const [pendingDelete, setPendingDelete] =
+    useState<Pick<Entry, 'date' | 'updatedAt'>>();
   const [deleteError, setDeleteError] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const savedEntry = today.editing ? null : today.entry;
 
   async function confirmDelete() {
-    if (await today.remove()) {
-      setDeleteDate(undefined);
+    if (!pendingDelete) return;
+    const result = await today.remove(pendingDelete);
+    if (result !== 'failed') {
+      setPendingDelete(undefined);
+      if (result === 'conflict')
+        Alert.alert(
+          '일기가 변경되어 삭제하지 않았어요.',
+          '최신 내용을 확인해 주세요.',
+        );
     } else {
       setDeleteError(true);
     }
@@ -63,7 +71,10 @@ export default function Today() {
                 savedEntry
                   ? () => {
                       setDeleteError(false);
-                      setDeleteDate(today.date);
+                      setPendingDelete({
+                        date: savedEntry.date,
+                        updatedAt: savedEntry.updatedAt,
+                      });
                     }
                   : undefined
               }
@@ -148,7 +159,7 @@ export default function Today() {
           />
         </Dialog>
       )}
-      {today.entry && deleteDate === today.date && (
+      {today.entry && pendingDelete?.date === today.date && (
         <Dialog
           title="일기를 삭제할까요?"
           message={
@@ -157,13 +168,13 @@ export default function Today() {
               : '삭제한 일기는 복구할 수 없어요.'
           }
           onClose={() => {
-            if (!today.busy) setDeleteDate(undefined);
+            if (!today.busy) setPendingDelete(undefined);
           }}
         >
           <Button
             label="취소"
             disabled={today.busy}
-            onPress={() => setDeleteDate(undefined)}
+            onPress={() => setPendingDelete(undefined)}
           />
           <Button
             label={today.busy ? '삭제 중…' : '삭제'}

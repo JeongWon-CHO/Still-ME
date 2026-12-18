@@ -1,4 +1,9 @@
-import { MAX_ENTRY_PHOTOS, type EntryPhoto } from './entryPhotos';
+import {
+  MAX_ENTRY_PHOTOS,
+  isValidPhotoData,
+  type StoredEntryPhoto,
+  type EntryPhoto,
+} from './entryPhotos';
 import {
   deleteJournalEntry,
   fetchJournalEntry,
@@ -19,6 +24,23 @@ type SaveInput = {
   originalVersion?: string;
   photos?: EntryPhoto[];
 };
+
+function matchesEntry(
+  entry: Awaited<ReturnType<typeof fetchJournalEntry>>,
+  body: string,
+  photos: StoredEntryPhoto[],
+) {
+  return (
+    entry?.body === body &&
+    entry.photos.length === photos.length &&
+    photos.every(({ id, width, height }, index) => {
+      const saved = entry.photos[index];
+      return (
+        saved.id === id && saved.width === width && saved.height === height
+      );
+    })
+  );
+}
 
 async function finishPhotoCleanup(
   userId: string,
@@ -55,16 +77,7 @@ export function saveAccountJournal({
       throw new Error('Invalid journal attachments');
     }
 
-    if (
-      current?.body === body &&
-      attachments.length === previous.length &&
-      attachments.every(
-        (photo, index) =>
-          photo.id === previous[index].id &&
-          photo.width === previous[index].width &&
-          photo.height === previous[index].height,
-      )
-    ) {
+    if (current && matchesEntry(current, body, attachments)) {
       await finishPhotoCleanup(userId, date, []);
       return current.updatedAt;
     }
@@ -77,6 +90,9 @@ export function saveAccountJournal({
 
     const existing = new Set(previous.map(({ id }) => id));
     const added = photos?.filter(({ id }) => !existing.has(id)) ?? [];
+    if (added.some(({ base64 }) => !isValidPhotoData(base64))) {
+      throw new Error('Invalid journal photo data');
+    }
     const removed = previous
       .filter(({ id }) => !ids.has(id))
       .map(({ id }) => id);
@@ -84,15 +100,23 @@ export function saveAccountJournal({
     await queueJournalPhotoCleanup(userId, date, candidates);
     for (const photo of added) await uploadJournalPhoto(userId, date, photo);
 
-    const version = await saveJournalEntry(
-      userId,
-      date,
-      body,
-      !current,
-      current?.updatedAt,
-      attachments,
-    );
-    // A compare-and-swap conflict is definitive. Network errors leave the queue delayed.
+    let version: string | null;
+    try {
+      version = await saveJournalEntry(
+        userId,
+        date,
+        body,
+        !current,
+        current?.updatedAt,
+        attachments,
+      );
+    } catch (error) {
+      // A response can be lost after commit. Only accept an exact server copy.
+      const confirmed = await fetchJournalEntry(userId, date).catch(() => null);
+      if (!confirmed || !matchesEntry(confirmed, body, attachments))
+        throw error;
+      version = confirmed.updatedAt;
+    }
     await finishPhotoCleanup(userId, date, candidates);
     return version;
   });
@@ -101,21 +125,24 @@ export function saveAccountJournal({
 export function deleteAccountJournal({
   userId,
   date,
+  originalVersion,
 }: {
   userId: string;
   date: string;
-}) {
+  originalVersion: string;
+}): Promise<'deleted' | 'conflict'> {
   return withJournalPhotoLock(userId, date, async () => {
     const current = await fetchJournalEntry(userId, date);
     if (!current) {
       await finishPhotoCleanup(userId, date, []);
-      return;
+      return 'deleted';
     }
+    if (current.updatedAt !== originalVersion) return 'conflict';
 
     const ids = current.photos.map(({ id }) => id);
     await queueJournalPhotoCleanup(userId, date, ids);
-    const deleted = await deleteJournalEntry(userId, date, current.updatedAt);
+    const deleted = await deleteJournalEntry(userId, date, originalVersion);
     await finishPhotoCleanup(userId, date, ids);
-    if (!deleted) throw new Error('Journal changed while deleting');
+    return deleted ? 'deleted' : 'conflict';
   });
 }
