@@ -63,7 +63,12 @@ export default function Login() {
         </SafeAreaView>
       )}
       <SafeAreaView style={loginStyles.safe}>
-        <ScrollView contentContainerStyle={loginStyles.content}>
+        <ScrollView
+          contentContainerStyle={loginStyles.content}
+          bounces={false}
+          overScrollMode="never"
+          showsVerticalScrollIndicator={false}
+        >
           <View style={loginStyles.brand}>
             <Image
               accessible={false}
@@ -136,6 +141,7 @@ export default function Login() {
               {auth.recent === 'google' && <RecentLoginChip />}
             </View>
           </View>
+          <View style={loginStyles.bottomSpace} />
         </ScrollView>
       </SafeAreaView>
     </View>
@@ -210,6 +216,7 @@ const loginStyles = StyleSheet.create({
     paddingHorizontal: 28,
     gap: 10,
   },
+  bottomSpace: { flexGrow: 0.25 },
   google: {
     minHeight: providerButtonHeight,
     flexDirection: 'row',
