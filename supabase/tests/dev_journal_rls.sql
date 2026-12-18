@@ -34,4 +34,32 @@ begin
   if found then raise exception 'Another account can delete development data'; end if;
 end;
 $$;
+
+set local request.jwt.claim.sub = 'f00d0000-0000-4000-8000-000000000001';
+
+-- Test both directions from the same pair of rows.
+savepoint both_entries;
+do $$
+begin
+  delete from dev.journal_entries
+    where user_id = auth.uid() and entry_date = date '2099-01-01';
+  if not found then raise exception 'dev delete failed'; end if;
+  if exists (select 1 from dev.journal_entries where user_id = auth.uid())
+    or (select body from public.journal_entries where user_id = auth.uid() and entry_date = date '2099-01-01') is distinct from 'production'
+  then raise exception 'dev delete did not preserve public'; end if;
+end;
+$$;
+
+rollback to savepoint both_entries;
+do $$
+begin
+  delete from public.journal_entries
+    where user_id = auth.uid() and entry_date = date '2099-01-01';
+  if not found then raise exception 'public delete failed'; end if;
+  if exists (select 1 from public.journal_entries where user_id = auth.uid())
+    or (select body from dev.journal_entries where user_id = auth.uid() and entry_date = date '2099-01-01') is distinct from 'development'
+  then raise exception 'public delete did not preserve dev'; end if;
+end;
+$$;
+
 rollback;
