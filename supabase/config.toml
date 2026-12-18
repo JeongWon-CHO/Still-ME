@@ -1,3 +1,6 @@
+[api]
+schemas = ["public", "graphql_public", "dev"]
+
 [functions.delete-account]
 # Validate the Bearer token against Auth inside the function.
 verify_jwt = false

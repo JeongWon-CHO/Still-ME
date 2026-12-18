@@ -1,3 +1,4 @@
+import { isDevelopmentApp } from '../src/auth/variant';
 import { LogOut, Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import {
@@ -126,46 +127,53 @@ export default function Account() {
         </Text>
       )}
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{
-          disabled: pending !== null,
-          busy: deleting,
-        }}
-        disabled={pending !== null}
-        onPress={confirmDeletion}
-        style={({ pressed }) => [
-          styles.card,
-          styles.row,
-          accountStyles.action,
-          accountStyles.deleteCard,
-          (pressed || pending === 'logout') && accountStyles.inactive,
-        ]}
-      >
-        <Text
-          accessibilityLiveRegion="polite"
-          style={[
-            styles.body,
-            accountStyles.actionText,
-            accountStyles.destructive,
+      {isDevelopmentApp ? (
+        <Text style={styles.muted}>
+          개발용 앱은 일기와 사진을 따로 저장해요. 계정은 겹날과 공유하므로
+          여기서는 삭제할 수 없어요.
+        </Text>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{
+            disabled: pending !== null,
+            busy: deleting,
+          }}
+          disabled={pending !== null}
+          onPress={confirmDeletion}
+          style={({ pressed }) => [
+            styles.card,
+            styles.row,
+            accountStyles.action,
+            accountStyles.deleteCard,
+            (pressed || pending === 'logout') && accountStyles.inactive,
           ]}
         >
-          {deleting ? '계정 삭제 중…' : '계정 삭제'}
-        </Text>
-        {deleting ? (
-          <ActivityIndicator
-            size="small"
-            color={accountStyles.destructive.color}
-            accessible={false}
-          />
-        ) : (
-          <Trash2
-            size={18}
-            color={accountStyles.destructive.color}
-            accessible={false}
-          />
-        )}
-      </Pressable>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.body,
+              accountStyles.actionText,
+              accountStyles.destructive,
+            ]}
+          >
+            {deleting ? '계정 삭제 중…' : '계정 삭제'}
+          </Text>
+          {deleting ? (
+            <ActivityIndicator
+              size="small"
+              color={accountStyles.destructive.color}
+              accessible={false}
+            />
+          ) : (
+            <Trash2
+              size={18}
+              color={accountStyles.destructive.color}
+              accessible={false}
+            />
+          )}
+        </Pressable>
+      )}
       {failed === 'delete' && (
         <Text accessibilityRole="alert" style={styles.muted}>
           계정 삭제를 완료하지 못했어요. 인터넷 연결을 확인하고 다시 시도해

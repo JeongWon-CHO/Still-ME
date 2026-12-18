@@ -1,3 +1,4 @@
+import { isDevelopmentApp } from './variant';
 import type { Session } from '@supabase/supabase-js';
 import { getDatabase } from '../store';
 import { authStorage } from './storage';
@@ -29,6 +30,8 @@ export async function finishDeletedAccountCleanup() {
 }
 
 export async function requestAccountDeletion(session: Session) {
+  if (isDevelopmentApp)
+    throw new Error('Shared accounts cannot be deleted from dev');
   if (!supabase) throw new Error('Supabase is not configured');
   const { error } = await supabase.functions.invoke('delete-account', {
     headers: { Authorization: `Bearer ${session.access_token}` },

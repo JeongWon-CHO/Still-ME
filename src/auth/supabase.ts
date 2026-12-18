@@ -1,3 +1,4 @@
+import { journalSchema } from './variant';
 import 'react-native-url-polyfill/auto';
 import './pkceCrypto';
 import { createClient } from '@supabase/supabase-js';
@@ -11,6 +12,7 @@ export const sessionStorageKey = 'still-me-session:' + (url ?? '');
 export const supabase =
   url && publishableKey
     ? createClient(url, publishableKey, {
+        db: { schema: journalSchema },
         auth: {
           storage: authStorage,
           storageKey: sessionStorageKey,
