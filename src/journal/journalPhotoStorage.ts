@@ -1,3 +1,4 @@
+import { isDevelopmentApp } from '../auth/variant';
 import { toByteArray } from 'base64-js';
 import { supabase } from '../auth/supabase';
 import {
@@ -12,7 +13,7 @@ function bucket() {
 }
 
 function photoPath(userId: string, date: string, id: string) {
-  return userId + '/' + date + '/' + id + '.jpg';
+  return userId + (isDevelopmentApp ? '/dev/' : '/') + date + '/' + id + '.jpg';
 }
 
 export async function uploadJournalPhoto(

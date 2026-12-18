@@ -20,9 +20,10 @@ import { nativeGoogleSignIn } from './nativeGoogleSignIn';
 import { authStorage } from './storage';
 import { sessionStorageKey, supabase } from './supabase';
 
+import { loginCallback as redirectTo } from './variant';
+
 type Provider = 'google' | 'apple';
 
-const redirectTo = 'stillme://auth/callback';
 const recentKey = 'recent-login-provider';
 
 type Auth = {
