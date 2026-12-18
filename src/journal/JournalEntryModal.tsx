@@ -17,6 +17,8 @@ import { JournalPhotoViewer } from './JournalPhotoViewer';
 
 import { saveJournalDraft } from './saveJournalDraft';
 import { showSaveAlerts } from './journalSaveAlerts';
+import { useJournalEditor } from './useJournalEditor';
+import { restoreDraft, type EditorState } from './journalEditor';
 import { useJournalDraft } from './useJournalDraft';
 import { useJournalEntry } from './useJournalEntry';
 
@@ -36,7 +38,9 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
     photos: EntryPhoto[];
     index: number;
   }>();
-  const [draft, setDraft] = useState<import('./draftStore').JournalDraft>();
+  const [{ draft }, editor] = useJournalEditor<EditorState>(drafts.change, {
+    date: entry.date,
+  });
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
 
@@ -59,7 +63,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
     if (writing.current) return;
     if (draft) {
       Keyboard.dismiss();
-      setDraft(undefined);
+      editor.finish();
     } else if (viewing) setViewing(undefined);
     else onClose();
   }
@@ -81,7 +85,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
       if (!updated) return;
       const { photos, ...saved } = updated;
       setPhotos(photos);
-      setDraft(undefined);
+      if (!editor.finish(draft)) return;
       onSaved({ ...entry, ...saved, ...photoSummary(photos) });
       Keyboard.dismiss();
     } catch {
@@ -120,18 +124,12 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
                   onPress={() => {
                     if (!photos || writing.current) return;
                     writing.current = true;
-                    void drafts
-                      .load(entry.date)
-                      .then(
-                        (stored) =>
-                          setDraft(
-                            stored ?? {
-                              body: entry.body,
-                              photos,
-                              originalVersion: entry.updatedAt,
-                            },
-                          ),
-                        () => Alert.alert('기기 초안을 불러오지 못했어요.'),
+                    void editor
+                      .restore(entry.date, () =>
+                        restoreDraft(drafts.load, entry, photos),
+                      )
+                      .catch(() =>
+                        Alert.alert('기기 초안을 불러오지 못했어요.'),
                       )
                       .finally(() => {
                         writing.current = false;
@@ -148,16 +146,10 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
                 body={draft.body}
                 photos={draft.photos}
                 busy={saving}
-                onChange={(body) => {
-                  const next = { ...draft, body };
-                  drafts.change(entry.date, next);
-                  setDraft(next);
-                }}
-                onChangePhotos={(photos) => {
-                  const next = { ...draft, photos };
-                  drafts.change(entry.date, next);
-                  setDraft(next);
-                }}
+                onChange={(body) => editor.change(entry.date, { body })}
+                onChangePhotos={(photos) =>
+                  editor.change(entry.date, { photos })
+                }
                 onCancel={close}
                 onSave={save}
               />

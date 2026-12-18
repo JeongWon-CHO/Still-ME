@@ -21,8 +21,10 @@ import {
 import { dateLabel } from '../dates';
 import { Button, color, Page, styles, Text } from '../ui';
 import { EntryEditor } from './EntryEditor';
+import { useJournalEditor } from './useJournalEditor';
+import { initialDraft, type EditorState } from './journalEditor';
 import { useJournalDraft } from './useJournalDraft';
-import { emptyPhotos, type EntryPhoto } from './entryPhotos';
+import type { EntryPhoto } from './entryPhotos';
 
 type Props = {
   date: string;
@@ -40,11 +42,12 @@ export function JournalWriteSheet({
   onSave,
 }: Props) {
   const drafts = useJournalDraft();
-  const [originalVersion, setOriginalVersion] = useState<string | null>(null);
-  const [draftReady, setDraftReady] = useState(false);
+  const [state, editor] = useJournalEditor<EditorState>(drafts.change, {
+    date,
+  });
+  const draft = state.date === date ? state.draft : undefined;
+  const { body, photos, originalVersion } = draft ?? initialDraft();
   const [expanded, setExpanded] = useState(false);
-  const [body, setBody] = useState('');
-  const [photos, setPhotos] = useState(emptyPhotos);
   const [height, setHeight] = useState(0);
   const [progress] = useState(() => new Animated.Value(0));
   const reduceMotion = useRef(false);
@@ -75,12 +78,7 @@ export function JournalWriteSheet({
       .load(date)
       .then((stored) => {
         if (!active) return;
-        if (stored) {
-          setOriginalVersion(stored.originalVersion);
-          setBody(stored.body);
-          setPhotos(stored.photos);
-        }
-        setDraftReady(true);
+        editor.set({ date, draft: stored ?? initialDraft() });
       })
       .catch(() => {
         if (active)
@@ -89,7 +87,7 @@ export function JournalWriteSheet({
     return () => {
       active = false;
     };
-  }, [date, drafts]);
+  }, [date, drafts, editor]);
 
   function animate(
     toValue: number,
@@ -191,26 +189,24 @@ export function JournalWriteSheet({
                     body={body}
                     photos={photos}
                     photosEnabled={photosEnabled}
-                    busy={busy || !draftReady}
+                    busy={busy || !draft}
                     placeholder="그날의 하루를 기록해 보세요"
-                    onChange={(body) => {
-                      setBody(body);
-                      drafts.change(date, { body, photos, originalVersion });
-                    }}
-                    onChangePhotos={(photos) => {
-                      setPhotos(photos);
-                      drafts.change(date, { body, photos, originalVersion });
-                    }}
+                    onChange={(body) => editor.change(date, { body })}
+                    onChangePhotos={(photos) => editor.change(date, { photos })}
                     onCancel={cancel}
                     onSave={async () => {
-                      if (closing.current) return;
+                      if (!draft || closing.current) return;
                       if (originalVersion !== null) {
                         Alert.alert(
                           '수정하던 일기가 더 이상 없어요. 초안은 기기에 남아 있어요.',
                         );
                         return;
                       }
-                      if (await onSave(body, photos)) dismiss();
+                      if (
+                        (await onSave(body, photos)) &&
+                        editor.read().draft === draft
+                      )
+                        dismiss();
                     }}
                   />
                 </View>

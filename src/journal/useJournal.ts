@@ -8,6 +8,8 @@ import { emptyPhotos, photoSummary, type EntryPhoto } from './entryPhotos';
 
 import { saveJournalDraft } from './saveJournalDraft';
 import { showSaveAlerts } from './journalSaveAlerts';
+import { useJournalEditor } from './useJournalEditor';
+import { restoreDraft, type EditorState } from './journalEditor';
 import { useJournalDraft } from './useJournalDraft';
 import { useJournalEntry } from './useJournalEntry';
 
@@ -17,7 +19,10 @@ export function useJournal(openDate?: string) {
   const { loadEntriesInRange, loadEntryPhotos, saveEntry, deleteEntry } =
     useJournalEntry();
   const drafts = useJournalDraft();
-  const [originalVersion, setOriginalVersion] = useState<string>();
+  const [state, editor] = useJournalEditor<EditorState>(drafts.change, {
+    date: '',
+  });
+  const editing = state.draft ? state.date : undefined;
   const today = useTodayDate();
   const [browsedMonth, setBrowsedMonth] = useState<Date>();
   const [entries, setEntries] = useState(emptyEntries);
@@ -25,9 +30,6 @@ export function useJournal(openDate?: string) {
   const writeVersion = useRef(0);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<string>();
-  const [draft, setDraft] = useState('');
-  const [draftPhotos, setDraftPhotos] = useState(emptyPhotos);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const [pendingDelete, setPendingDelete] = useState<Entry>();
@@ -86,17 +88,20 @@ export function useJournal(openDate?: string) {
     if (working.current) return;
     working.current = true;
     setBusy(true);
+    let loadingPhotos = false;
     try {
-      const stored = await drafts.load(entry.date);
-      const photos = stored?.photos ?? (await loadEntryPhotos(entry.date));
-      setEditing(entry.date);
-      setDraft(stored?.body ?? entry.body);
-      setOriginalVersion(
-        stored ? (stored.originalVersion ?? undefined) : entry.updatedAt,
+      await editor.restore(entry.date, () =>
+        restoreDraft(drafts.load, entry, (date) => {
+          loadingPhotos = true;
+          return loadEntryPhotos(date);
+        }),
       );
-      setDraftPhotos(photos);
     } catch {
-      Alert.alert('첨부 사진을 불러오지 못했어요. 다시 시도해 주세요.');
+      Alert.alert(
+        loadingPhotos
+          ? '첨부 사진을 불러오지 못했어요. 다시 시도해 주세요.'
+          : '기기 초안을 불러오지 못했어요.',
+      );
     } finally {
       working.current = false;
       setBusy(false);
@@ -104,8 +109,7 @@ export function useJournal(openDate?: string) {
   }
 
   function cancelEdit() {
-    setEditing(undefined);
-    setDraftPhotos(emptyPhotos);
+    editor.finish();
   }
 
   const goToMonth = useCallback(
@@ -113,15 +117,14 @@ export function useJournal(openDate?: string) {
       if (working.current || (targetYear === year && targetIndex === index))
         return;
       const target = new Date(targetYear, targetIndex, 1);
-      setEditing(undefined);
-      setDraftPhotos(emptyPhotos);
+      editor.finish();
       setLoading(true);
       setError(false);
       setBrowsedMonth(
         dayKey(target).slice(0, 7) === today.slice(0, 7) ? undefined : target,
       );
     },
-    [year, index, today],
+    [year, index, today, editor],
   );
   const move = useCallback(
     (delta: number) => goToMonth(year, index + delta),
@@ -136,6 +139,8 @@ export function useJournal(openDate?: string) {
   }
 
   async function update(entry: Entry) {
+    const { draft } = state;
+    if (!draft || state.date !== entry.date) return;
     if (working.current) return;
     working.current = true;
     setBusy(true);
@@ -144,11 +149,7 @@ export function useJournal(openDate?: string) {
         date: entry.date,
         drafts,
         saveEntry,
-        draft: {
-          body: draft,
-          photos: draftPhotos,
-          originalVersion: originalVersion ?? null,
-        },
+        draft,
       });
       const updated = showSaveAlerts(result, {
         failure: '일기를 저장하지 못했어요.',
@@ -156,7 +157,7 @@ export function useJournal(openDate?: string) {
       if (!updated) return;
       const { photos, ...saved } = updated;
       applySavedEntry({ ...entry, ...saved, ...photoSummary(photos) });
-      cancelEdit();
+      editor.finish(draft);
     } catch {
       Alert.alert('일기를 저장하지 못했어요.');
     } finally {
@@ -258,26 +259,11 @@ export function useJournal(openDate?: string) {
     error,
     editing,
     cancelEdit,
-    draft,
-    setDraft: (body: string) => {
-      if (editing)
-        drafts.change(editing, {
-          body,
-          photos: draftPhotos,
-          originalVersion: originalVersion ?? null,
-        });
-      setDraft(body);
-    },
-    draftPhotos,
-    setDraftPhotos: (photos: EntryPhoto[]) => {
-      if (editing)
-        drafts.change(editing, {
-          body: draft,
-          photos,
-          originalVersion: originalVersion ?? null,
-        });
-      setDraftPhotos(photos);
-    },
+    draft: state.draft?.body ?? '',
+    setDraft: (body: string) => editor.change(state.date, { body }),
+    draftPhotos: state.draft?.photos ?? emptyPhotos,
+    setDraftPhotos: (photos: EntryPhoto[]) =>
+      editor.change(state.date, { photos }),
     busy,
     edit,
     move,

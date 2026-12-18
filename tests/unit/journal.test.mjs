@@ -20,6 +20,10 @@ import {
   deleteDraft,
 } from '../../src/journal/draftStore';
 
+vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
+vi.mock('../../src/auth/AccountScope', () => ({}));
+import { createDraftQueue } from '../../src/journal/useJournalDraft';
+
 let db;
 vi.mock('../../src/store', () => ({
   getDatabase: async () => ({
@@ -105,7 +109,11 @@ test('an identical retry after a lost response is idempotent', async () => {
 });
 
 test('completion preserves a draft when only the photos changed', async () => {
-  const draft = { body: 'same', photos: [photo('first')], originalVersion: 'v1' };
+  const draft = {
+    body: 'same',
+    photos: [photo('first')],
+    originalVersion: 'v1',
+  };
   const newer = { ...draft, photos: [photo('second')] };
   await saveDraft(userId, date, newer);
   await deleteDraft(userId, date, draft);
@@ -236,4 +244,54 @@ test('invalid later photos prevent any upload or cleanup work', async () => {
   expect(uploadJournalPhoto).not.toHaveBeenCalled();
   expect(saveJournalEntry).not.toHaveBeenCalled();
   expect(db.prepare('select * from journal_photo_cleanup').all()).toEqual([]);
+});
+
+test('typing batches writes and loading immediately flushes the latest input', async () => {
+  vi.useFakeTimers();
+  const queue = createDraftQueue(userId);
+  const first = { body: 'first', photos: [], originalVersion: null };
+  const last = { ...first, body: 'last' };
+  queue.change(date, first);
+  await vi.advanceTimersByTimeAsync(150);
+  queue.change(date, last);
+  await vi.advanceTimersByTimeAsync(199);
+  expect(await loadDraft(userId, date)).toBeNull();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await loadDraft(userId, date)).toEqual(last);
+  queue.change(date, first);
+  expect(await queue.load(date)).toEqual(first);
+});
+test('background flush only writes the current account and clearing cancels a timer', async () => {
+  vi.useFakeTimers();
+  const mine = createDraftQueue(userId),
+    other = createDraftQueue('other');
+  const draft = { body: 'draft', photos: [], originalVersion: null };
+  mine.change(date, draft);
+  mine.change('2026-12-17', draft);
+  other.change(date, draft);
+  mine.flushAll();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await loadDraft(userId, date)).toEqual(draft);
+  expect(await loadDraft(userId, '2026-12-17')).toEqual(draft);
+  expect(await loadDraft('other', date)).toBeNull();
+  await other.clear(date);
+  await vi.advanceTimersByTimeAsync(201);
+  expect(await loadDraft('other', date)).toBeNull();
+});
+test('a failed write can retry and completion protects later edits', async () => {
+  vi.useFakeTimers();
+  const queue = createDraftQueue(userId);
+  const draft = { body: 'draft', photos: [], originalVersion: null };
+  queue.change(date, draft);
+  db.exec('ALTER TABLE journal_drafts RENAME TO offline');
+  await expect(queue.flush(date)).rejects.toThrow();
+  db.exec('ALTER TABLE offline RENAME TO journal_drafts');
+  await queue.flush(date);
+  expect(await loadDraft(userId, date)).toEqual(draft);
+  const newer = { ...draft, body: 'changed' };
+  queue.change(date, newer);
+  await queue.complete(date, draft);
+  expect(await queue.load(date)).toEqual(newer);
+  await queue.complete(date, newer);
+  expect(await queue.load(date)).toBeNull();
 });

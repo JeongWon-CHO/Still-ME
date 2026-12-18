@@ -27,76 +27,77 @@ function enqueue(key: string, write: () => Promise<void>) {
   return next;
 }
 
+export function createDraftQueue(owner: string) {
+  const prefix = owner + ':';
+  function flush(date: string) {
+    return (
+      pending.get(prefix + date)?.flush() ??
+      writes.get(prefix + date) ??
+      Promise.resolve()
+    );
+  }
+  function reportFailure() {
+    Alert.alert('기기에 초안을 저장하지 못했어요.');
+  }
+  return {
+    async load(date: string) {
+      await flush(date);
+      return loadDraft(owner, date);
+    },
+    async dates() {
+      await Promise.all(
+        [...pending.keys()]
+          .filter((key) => key.startsWith(prefix))
+          .map((key) => flush(key.slice(prefix.length))),
+      );
+      return listDraftDates(owner);
+    },
+    change(date: string, draft: JournalDraft) {
+      const key = prefix + date;
+      clearTimeout(pending.get(key)?.timer);
+      let inFlight: Promise<void> | undefined;
+      const write = () => {
+        clearTimeout(change.timer);
+        inFlight ??= enqueue(key, () => saveDraft(owner, date, draft)).then(
+          () => {
+            if (pending.get(key) === change) pending.delete(key);
+          },
+          (error: unknown) => {
+            inFlight = undefined;
+            throw error;
+          },
+        );
+        return inFlight;
+      };
+      const change: Pending = {
+        timer: setTimeout(() => void write().catch(reportFailure), 200),
+        flush: write,
+      };
+      pending.set(key, change);
+    },
+    flush,
+    async complete(date: string, saved: JournalDraft) {
+      await flush(date);
+      await enqueue(prefix + date, () => deleteDraft(owner, date, saved));
+    },
+    async clear(date: string) {
+      const key = prefix + date;
+      clearTimeout(pending.get(key)?.timer);
+      pending.delete(key);
+      await enqueue(key, () => deleteDraft(owner, date));
+    },
+    flushAll() {
+      for (const key of pending.keys()) {
+        if (key.startsWith(prefix))
+          void flush(key.slice(prefix.length)).catch(reportFailure);
+      }
+    },
+  };
+}
+
 export function useJournalDraft() {
   const owner = useAccountId();
-
-  const drafts = useMemo(() => {
-    const prefix = owner + ':';
-    function flush(date: string) {
-      return (
-        pending.get(prefix + date)?.flush() ??
-        writes.get(prefix + date) ??
-        Promise.resolve()
-      );
-    }
-    function reportFailure() {
-      Alert.alert('기기에 초안을 저장하지 못했어요.');
-    }
-    return {
-      async load(date: string) {
-        await flush(date);
-        return loadDraft(owner, date);
-      },
-      async dates() {
-        await Promise.all(
-          [...pending.keys()]
-            .filter((key) => key.startsWith(prefix))
-            .map((key) => flush(key.slice(prefix.length))),
-        );
-        return listDraftDates(owner);
-      },
-      change(date: string, draft: JournalDraft) {
-        const key = prefix + date;
-        clearTimeout(pending.get(key)?.timer);
-        let inFlight: Promise<void> | undefined;
-        const write = () => {
-          clearTimeout(change.timer);
-          inFlight ??= enqueue(key, () => saveDraft(owner, date, draft)).then(
-            () => {
-              if (pending.get(key) === change) pending.delete(key);
-            },
-            (error: unknown) => {
-              inFlight = undefined;
-              throw error;
-            },
-          );
-          return inFlight;
-        };
-        const change: Pending = {
-          timer: setTimeout(() => void write().catch(reportFailure), 200),
-          flush: write,
-        };
-        pending.set(key, change);
-      },
-      flush,
-      async complete(date: string, saved: JournalDraft) {
-        await flush(date);
-        await enqueue(prefix + date, () => deleteDraft(owner, date, saved));
-      },
-      async clear(date: string) {
-        const key = prefix + date;
-        clearTimeout(pending.get(key)?.timer);
-        pending.delete(key);
-        await enqueue(key, () => deleteDraft(owner, date));
-      },
-      flushAll() {
-        for (const key of pending.keys()) {
-          if (key.startsWith(prefix))
-            void flush(key.slice(prefix.length)).catch(reportFailure);
-        }
-      },
-    };
-  }, [owner]);
+  const drafts = useMemo(() => createDraftQueue(owner), [owner]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
