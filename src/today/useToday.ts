@@ -9,6 +9,7 @@ import {
   type Entry,
   type EntryWithPhotos,
 } from '../store';
+import { saveJournalDraft } from '../journal/saveJournalDraft';
 import { useJournalDraft } from '../journal/useJournalDraft';
 import { useJournalEntry } from '../journal/useJournalEntry';
 import { useTodayDate } from '../useTodayDate';
@@ -146,16 +147,7 @@ export function useToday() {
   }, [date, cycle, limit, historyVersion, loadPastEntries]);
 
   async function save() {
-    if (writing.current) return;
-    const text = body.trim();
-    if (!text) {
-      setJournal((current) => ({
-        ...current,
-        message: '일기 내용을 입력해 주세요.',
-      }));
-      return;
-    }
-    await writeEntry({ date, body: text, photos: draftPhotos });
+    await writeEntry();
   }
 
   async function edit() {
@@ -184,10 +176,7 @@ export function useToday() {
     }
   }
 
-  async function writeEntry(
-    next: Omit<EntryWithPhotos, 'updatedAt'>,
-    replaceChangedEntry = false,
-  ) {
+  async function writeEntry(replaceChangedEntry = false) {
     if (writing.current) return false;
     writing.current = true;
     setBusy(true);
@@ -196,16 +185,23 @@ export function useToday() {
         journal.originalVersion === undefined
           ? (entry?.updatedAt ?? null)
           : journal.originalVersion;
-      await drafts.flush(date);
-      const saveVersion = replaceChangedEntry
-        ? ((await loadEntry(date))?.updatedAt ?? null)
-        : originalVersion;
-      const saved = await saveEntry(date, next.body, {
-        photos: next.photos,
-        onlyIfMissing: saveVersion === null,
-        originalVersion: saveVersion ?? undefined,
+      const result = await saveJournalDraft({
+        date,
+        drafts,
+        saveEntry,
+        draft: { body, photos: draftPhotos, originalVersion },
+        loadLatest: replaceChangedEntry ? loadEntry : undefined,
       });
-      if (!saved) {
+      if (result.status === 'empty') {
+        setJournal((current) =>
+          current.date === date
+            ? { ...current, message: '일기 내용을 입력해 주세요.' }
+            : current,
+        );
+        return false;
+      }
+      if (result.status === 'error') throw result.error;
+      if (result.status === 'conflict') {
         setJournal((current) =>
           current.date === date
             ? {
@@ -221,22 +217,19 @@ export function useToday() {
             { text: '초안 유지', style: 'cancel' },
             {
               text: '이 초안으로 저장',
-              onPress: () => void writeEntry(next, true),
+              onPress: () => void writeEntry(true),
             },
           ],
         );
         return false;
       }
-      const savedEntry = { ...next, updatedAt: saved };
+      const savedEntry = result.entry;
       writeVersion.current += 1;
       try {
-        await drafts.complete(date, {
-          body,
-          photos: next.photos,
-          originalVersion,
-        });
-        const dates = await drafts.dates();
-        setDraftDates(dates.map((row) => row.date));
+        if (await result.cleanup) {
+          const dates = await drafts.dates();
+          setDraftDates(dates.map((row) => row.date));
+        } else Alert.alert('기기 초안을 정리하지 못했어요.');
       } catch {
         Alert.alert('기기 초안을 정리하지 못했어요.');
       }

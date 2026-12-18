@@ -15,6 +15,8 @@ import { photoSummary, type EntryPhoto } from './entryPhotos';
 import { JournalPhotoPeek } from './JournalPhotoPeek';
 import { JournalPhotoViewer } from './JournalPhotoViewer';
 
+import { saveJournalDraft } from './saveJournalDraft';
+import { showSaveAlerts } from './journalSaveAlerts';
 import { useJournalDraft } from './useJournalDraft';
 import { useJournalEntry } from './useJournalEntry';
 
@@ -64,35 +66,23 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
 
   async function save() {
     if (!draft || writing.current) return;
-    const body = draft.body.trim();
-    if (!body) {
-      Alert.alert('일기 내용을 입력해 주세요.');
-      return;
-    }
     writing.current = true;
     setSaving(true);
     try {
-      await drafts.flush(entry.date);
-      const saved = await saveEntry(entry.date, body, {
-        photos: draft.photos,
-        onlyIfMissing: draft.originalVersion === null,
-        originalVersion: draft.originalVersion ?? undefined,
+      const result = await saveJournalDraft({
+        date: entry.date,
+        drafts,
+        saveEntry,
+        draft,
       });
-      if (!saved) {
-        Alert.alert('저장된 일기가 바뀌었어요. 초안은 기기에 남아 있어요.');
-        return;
-      }
-      void drafts
-        .complete(entry.date, draft)
-        .catch(() => Alert.alert('기기 초안을 정리하지 못했어요.'));
-      setPhotos(draft.photos);
+      const updated = showSaveAlerts(result, {
+        failure: '일기를 저장하지 못했어요. 다시 시도해 주세요.',
+      });
+      if (!updated) return;
+      const { photos, ...saved } = updated;
+      setPhotos(photos);
       setDraft(undefined);
-      onSaved({
-        ...entry,
-        ...photoSummary(draft.photos),
-        body,
-        updatedAt: saved,
-      });
+      onSaved({ ...entry, ...saved, ...photoSummary(photos) });
       Keyboard.dismiss();
     } catch {
       Alert.alert('일기를 저장하지 못했어요. 다시 시도해 주세요.');

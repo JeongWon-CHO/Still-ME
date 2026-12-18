@@ -6,6 +6,8 @@ import type { Entry } from '../store';
 import { useTodayDate } from '../useTodayDate';
 import { emptyPhotos, photoSummary, type EntryPhoto } from './entryPhotos';
 
+import { saveJournalDraft } from './saveJournalDraft';
+import { showSaveAlerts } from './journalSaveAlerts';
 import { useJournalDraft } from './useJournalDraft';
 import { useJournalEntry } from './useJournalEntry';
 
@@ -135,37 +137,25 @@ export function useJournal(openDate?: string) {
 
   async function update(entry: Entry) {
     if (working.current) return;
-    const text = draft.trim();
-    if (!text) {
-      Alert.alert('일기 내용을 입력해 주세요.');
-      return;
-    }
     working.current = true;
     setBusy(true);
     try {
-      await drafts.flush(entry.date);
-      const saved = await saveEntry(entry.date, text, {
-        photos: draftPhotos,
-        onlyIfMissing: originalVersion === undefined,
-        originalVersion,
-      });
-      if (!saved) {
-        Alert.alert('저장된 일기가 바뀌었어요. 초안은 기기에 남아 있어요.');
-        return;
-      }
-      void drafts
-        .complete(entry.date, {
+      const result = await saveJournalDraft({
+        date: entry.date,
+        drafts,
+        saveEntry,
+        draft: {
           body: draft,
           photos: draftPhotos,
           originalVersion: originalVersion ?? null,
-        })
-        .catch(() => Alert.alert('기기 초안을 정리하지 못했어요.'));
-      applySavedEntry({
-        ...entry,
-        ...photoSummary(draftPhotos),
-        body: text,
-        updatedAt: saved,
+        },
       });
+      const updated = showSaveAlerts(result, {
+        failure: '일기를 저장하지 못했어요.',
+      });
+      if (!updated) return;
+      const { photos, ...saved } = updated;
+      applySavedEntry({ ...entry, ...saved, ...photoSummary(photos) });
       cancelEdit();
     } catch {
       Alert.alert('일기를 저장하지 못했어요.');
@@ -185,31 +175,30 @@ export function useJournal(openDate?: string) {
     ) {
       return false;
     }
-    const text = body.trim();
-    if (!text) {
-      Alert.alert('일기 내용을 입력해 주세요.');
-      return false;
-    }
     working.current = true;
     setBusy(true);
     try {
-      const saved = await saveEntry(date, text, {
-        onlyIfMissing: true,
-        photos,
+      const result = await saveJournalDraft({
+        date,
+        drafts,
+        saveEntry,
+        draft: { body, photos, originalVersion: null },
       });
-      if (!saved) {
-        Alert.alert('이미 이 날짜에 쓴 일기가 있어요.');
-        return false;
-      }
+      const created = showSaveAlerts(result, {
+        failure: '일기를 저장하지 못했어요. 다시 시도해 주세요.',
+        draftFailure: '기기에 초안을 저장하지 못했어요.',
+        conflict: '이미 이 날짜에 쓴 일기가 있어요.',
+      });
+      if (!created) return false;
       writeVersion.current += 1;
       setEntries((rows) => {
         const next = rows.filter((row) => row.date !== date);
         const index = next.findIndex((row) => row.date < date);
         next.splice(index === -1 ? next.length : index, 0, {
           date,
-          body: text,
+          body: created.body,
           ...photoSummary(photos),
-          updatedAt: saved,
+          updatedAt: created.updatedAt,
         });
         return next;
       });

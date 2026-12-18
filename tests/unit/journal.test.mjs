@@ -104,6 +104,14 @@ test('an identical retry after a lost response is idempotent', async () => {
   expect(saveJournalEntry).not.toHaveBeenCalled();
 });
 
+test('completion preserves a draft when only the photos changed', async () => {
+  const draft = { body: 'same', photos: [photo('first')], originalVersion: 'v1' };
+  const newer = { ...draft, photos: [photo('second')] };
+  await saveDraft(userId, date, newer);
+  await deleteDraft(userId, date, draft);
+  expect(await loadDraft(userId, date)).toEqual(newer);
+});
+
 test('a newer local draft survives completion of an earlier save', async () => {
   const draft = { body: 'first', photos: [], originalVersion: null };
   const newer = { ...draft, body: 'second' };
