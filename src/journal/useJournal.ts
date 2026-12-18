@@ -186,7 +186,6 @@ export function useJournal(openDate?: string) {
       });
       const created = showSaveAlerts(result, {
         failure: '일기를 저장하지 못했어요. 다시 시도해 주세요.',
-        draftFailure: '기기에 초안을 저장하지 못했어요.',
         conflict: '이미 이 날짜에 쓴 일기가 있어요.',
       });
       if (!created) return false;

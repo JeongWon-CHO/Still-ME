@@ -9,6 +9,7 @@ import {
   type Entry,
   type EntryWithPhotos,
 } from '../store';
+import { draftFailureMessage } from '../journal/journalSaveAlerts';
 import { saveJournalDraft } from '../journal/saveJournalDraft';
 import { useJournalDraft } from '../journal/useJournalDraft';
 import { useJournalEntry } from '../journal/useJournalEntry';
@@ -192,11 +193,16 @@ export function useToday() {
         draft: { body, photos: draftPhotos, originalVersion },
         loadLatest: replaceChangedEntry ? loadEntry : undefined,
       });
-      if (result.status === 'empty') {
+      if (
+        result.status === 'empty' ||
+        (result.status === 'error' && result.stage === 'draft')
+      ) {
+        const message =
+          result.status === 'empty'
+            ? '일기 내용을 입력해 주세요.'
+            : draftFailureMessage;
         setJournal((current) =>
-          current.date === date
-            ? { ...current, message: '일기 내용을 입력해 주세요.' }
-            : current,
+          current.date === date ? { ...current, message } : current,
         );
         return false;
       }

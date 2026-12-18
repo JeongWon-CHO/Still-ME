@@ -1,12 +1,13 @@
 import { Alert } from 'react-native';
 import type { SaveResult } from './saveJournalDraft';
 
+export const draftFailureMessage = '기기에 초안을 저장하지 못했어요.';
+
 export function showSaveAlerts(
   result: SaveResult,
   messages: {
     failure: string;
     conflict?: string;
-    draftFailure?: string;
   },
 ) {
   switch (result.status) {
@@ -21,9 +22,7 @@ export function showSaveAlerts(
       return;
     case 'error':
       Alert.alert(
-        result.stage === 'draft'
-          ? (messages.draftFailure ?? messages.failure)
-          : messages.failure,
+        result.stage === 'draft' ? draftFailureMessage : messages.failure,
       );
       return;
     case 'success':
