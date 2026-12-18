@@ -52,7 +52,7 @@ export function createDraftQueue(owner: string) {
       );
       return listDraftDates(owner);
     },
-    change(date: string, draft: JournalDraft) {
+    change(date: string, draft: JournalDraft, immediate = false) {
       const key = prefix + date;
       clearTimeout(pending.get(key)?.timer);
       let inFlight: Promise<void> | undefined;
@@ -74,6 +74,7 @@ export function createDraftQueue(owner: string) {
         flush: write,
       };
       pending.set(key, change);
+      if (immediate) void write().catch(reportFailure);
     },
     flush,
     async complete(date: string, saved: JournalDraft) {

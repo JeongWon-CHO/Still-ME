@@ -166,10 +166,16 @@ export function useToday() {
   }
 
   async function writeEntry(replaceChangedEntry = false) {
-    if (writing.current) return false;
+    if (
+      writing.current ||
+      editor.read().date !== date ||
+      editor.read().draft !== draft
+    )
+      return false;
     writing.current = true;
     setBusy(true);
     try {
+      const complete = editor.trackSave(draft);
       const result = await saveJournalDraft({
         date,
         drafts,
@@ -223,13 +229,12 @@ export function useToday() {
       } catch {
         Alert.alert('기기 초안을 정리하지 못했어요.');
       }
-      const latest = editor.read();
-      if (latest.date === date) {
-        if (latest.draft === draft) {
-          setDraftDate(undefined);
-          setJournal({ date, entry: savedEntry });
-        } else setJournal({ ...latest, entry: savedEntry });
-      }
+      const outcome = complete(savedEntry.updatedAt);
+      if (outcome === 'unchanged') {
+        setDraftDate(undefined);
+        setJournal({ date, entry: savedEntry });
+      } else if (outcome === 'continued')
+        setJournal({ ...editor.read(), entry: savedEntry });
       return true;
     } catch {
       setJournal((current) =>

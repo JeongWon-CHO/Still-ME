@@ -1,3 +1,4 @@
+import type { JournalDraft } from './draftStore';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { Alert } from 'react-native';
@@ -145,6 +146,7 @@ export function useJournal(openDate?: string) {
     working.current = true;
     setBusy(true);
     try {
+      const complete = editor.trackSave(draft);
       const result = await saveJournalDraft({
         date: entry.date,
         drafts,
@@ -157,7 +159,7 @@ export function useJournal(openDate?: string) {
       if (!updated) return;
       const { photos, ...saved } = updated;
       applySavedEntry({ ...entry, ...saved, ...photoSummary(photos) });
-      editor.finish(draft);
+      if (complete(updated.updatedAt) === 'unchanged') editor.finish();
     } catch {
       Alert.alert('일기를 저장하지 못했어요.');
     } finally {
@@ -166,7 +168,7 @@ export function useJournal(openDate?: string) {
     }
   }
 
-  async function create(date: string, body: string, photos: EntryPhoto[]) {
+  async function create(date: string, draft: JournalDraft) {
     if (
       working.current ||
       loadedMonthKey !== monthKey ||
@@ -174,7 +176,7 @@ export function useJournal(openDate?: string) {
       date >= end ||
       date > dayKey(new Date())
     ) {
-      return false;
+      return undefined;
     }
     working.current = true;
     setBusy(true);
@@ -183,13 +185,16 @@ export function useJournal(openDate?: string) {
         date,
         drafts,
         saveEntry,
-        draft: { body, photos, originalVersion: null },
+        draft,
       });
       const created = showSaveAlerts(result, {
         failure: '일기를 저장하지 못했어요. 다시 시도해 주세요.',
-        conflict: '이미 이 날짜에 쓴 일기가 있어요.',
+        conflict:
+          draft.originalVersion === null
+            ? '이미 이 날짜에 쓴 일기가 있어요.'
+            : undefined,
       });
-      if (!created) return false;
+      if (!created) return undefined;
       writeVersion.current += 1;
       setEntries((rows) => {
         const next = rows.filter((row) => row.date !== date);
@@ -197,15 +202,15 @@ export function useJournal(openDate?: string) {
         next.splice(index === -1 ? next.length : index, 0, {
           date,
           body: created.body,
-          ...photoSummary(photos),
+          ...photoSummary(created.photos),
           updatedAt: created.updatedAt,
         });
         return next;
       });
-      return true;
+      return created.updatedAt;
     } catch {
       Alert.alert('일기를 저장하지 못했어요. 다시 시도해 주세요.');
-      return false;
+      return undefined;
     } finally {
       working.current = false;
       setBusy(false);

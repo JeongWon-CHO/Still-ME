@@ -68,11 +68,14 @@ test.each([
 });
 test('completion only ends the saved edit', () => {
   const { editor } = setup();
+  const complete = editor.trackSave(draft);
   editor.change(date, { body: 'new' });
-  expect(editor.finish(draft)).toBe(false);
+  expect(complete('v2')).toBe('continued');
   const latest = editor.read().draft;
   expect(latest.body).toBe('new');
-  expect(editor.finish(latest)).toBe(true);
+  expect(latest.originalVersion).toBe('v2');
+  expect(editor.trackSave(latest)('v3')).toBe('unchanged');
+  editor.finish();
   expect(editor.read().draft).toBeUndefined();
 });
 test('cancel does not persist or accept stale events from a previous date', () => {
@@ -135,3 +138,16 @@ test('only the latest requested restoration can open an editor', async () => {
   await b;
   expect(editor.read().date).toBe('second');
 });
+
+test.each([date, '2026-12-19'])(
+  'old save cannot advance a reopened draft for %s',
+  (nextDate) => {
+    const { editor, change } = setup();
+    const complete = editor.trackSave(draft);
+    editor.finish();
+    editor.set({ date: nextDate, draft: { ...draft, body: 'different edit' } });
+    expect(complete('v2')).toBe('stale');
+    expect(editor.read().draft.originalVersion).toBe('v1');
+    expect(change).not.toHaveBeenCalled();
+  },
+);

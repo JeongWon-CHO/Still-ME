@@ -49,17 +49,23 @@ export type EditorState = { date: string; draft?: JournalDraft };
 // Event handlers can run before React renders the preceding input.
 export function createJournalEditor<T extends EditorState>(
   initial: T,
-  persist: (date: string, draft: JournalDraft) => void,
+  persist: (date: string, draft: JournalDraft, immediate?: boolean) => void,
   publish?: (state: T) => void,
 ) {
   let current = initial;
   let restoreId = 0;
+  let session = 0;
+
+  function publishState(next: T) {
+    current = next;
+    publish?.(next);
+  }
 
   function set(update: T | ((previous: T) => T)) {
     const next = typeof update === 'function' ? update(current) : update;
     if (next === current) return;
-    current = next;
-    publish?.(current);
+    if (next.date !== current.date || next.draft !== current.draft) session++;
+    publishState(next);
   }
   return {
     read: () => current,
@@ -80,12 +86,28 @@ export function createJournalEditor<T extends EditorState>(
       if (current.date !== date || !previous) return;
       const draft = { ...previous, ...patch };
       persist(date, draft);
-      set({ ...current, draft });
+      publishState({ ...current, draft });
     },
-    finish(saved?: JournalDraft) {
-      if (saved && current.draft !== saved) return false;
+    // Capture the edit before awaiting the server. A reopened draft can have
+    // the same date and version but must not inherit this save.
+    trackSave(saved: JournalDraft | undefined) {
+      const started = session;
+      const active = current.draft === saved;
+      return (updatedAt: string) => {
+        if (!active || session !== started) return 'stale' as const;
+        if (current.draft === saved) {
+          return 'unchanged' as const;
+        }
+        if (!current.draft) return 'stale' as const;
+        const draft = { ...current.draft, originalVersion: updatedAt };
+        session++;
+        persist(current.date, draft, true);
+        publishState({ ...current, draft });
+        return 'continued' as const;
+      };
+    },
+    finish() {
       set({ ...current, draft: undefined });
-      return true;
     },
   };
 }

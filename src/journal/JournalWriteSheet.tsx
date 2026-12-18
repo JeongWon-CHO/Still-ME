@@ -24,14 +24,14 @@ import { EntryEditor } from './EntryEditor';
 import { useJournalEditor } from './useJournalEditor';
 import { initialDraft, type EditorState } from './journalEditor';
 import { useJournalDraft } from './useJournalDraft';
-import type { EntryPhoto } from './entryPhotos';
+import type { JournalDraft } from './draftStore';
 
 type Props = {
   date: string;
   busy: boolean;
   photosEnabled: boolean;
   onClose: () => void;
-  onSave: (body: string, photos: EntryPhoto[]) => Promise<boolean>;
+  onSave: (draft: JournalDraft) => Promise<string | undefined>;
 };
 
 export function JournalWriteSheet({
@@ -52,6 +52,7 @@ export function JournalWriteSheet({
   const [progress] = useState(() => new Animated.Value(0));
   const reduceMotion = useRef(false);
   const closing = useRef(false);
+  const createdVersion = useRef<string | null>(null);
   const insets = useSafeAreaInsets();
   const bottomInset = initialWindowMetrics?.insets.bottom ?? insets.bottom;
   const { height: windowHeight, fontScale } = useWindowDimensions();
@@ -78,6 +79,7 @@ export function JournalWriteSheet({
       .load(date)
       .then((stored) => {
         if (!active) return;
+        createdVersion.current = null;
         editor.set({ date, draft: stored ?? initialDraft() });
       })
       .catch(() => {
@@ -196,17 +198,19 @@ export function JournalWriteSheet({
                     onCancel={cancel}
                     onSave={async () => {
                       if (!draft || closing.current) return;
-                      if (originalVersion !== null) {
+                      if (originalVersion !== createdVersion.current) {
                         Alert.alert(
                           '수정하던 일기가 더 이상 없어요. 초안은 기기에 남아 있어요.',
                         );
                         return;
                       }
-                      if (
-                        (await onSave(body, photos)) &&
-                        editor.read().draft === draft
-                      )
-                        dismiss();
+                      const complete = editor.trackSave(draft);
+                      const version = await onSave(draft);
+                      if (!version) return;
+                      const outcome = complete(version);
+                      if (outcome === 'continued')
+                        createdVersion.current = version;
+                      if (outcome === 'unchanged') dismiss();
                     }}
                   />
                 </View>

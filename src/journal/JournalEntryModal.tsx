@@ -73,6 +73,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
     writing.current = true;
     setSaving(true);
     try {
+      const complete = editor.trackSave(draft);
       const result = await saveJournalDraft({
         date: entry.date,
         drafts,
@@ -85,9 +86,11 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
       if (!updated) return;
       const { photos, ...saved } = updated;
       setPhotos(photos);
-      if (!editor.finish(draft)) return;
       onSaved({ ...entry, ...saved, ...photoSummary(photos) });
-      Keyboard.dismiss();
+      if (complete(updated.updatedAt) === 'unchanged') {
+        editor.finish();
+        Keyboard.dismiss();
+      }
     } catch {
       Alert.alert('일기를 저장하지 못했어요. 다시 시도해 주세요.');
     } finally {

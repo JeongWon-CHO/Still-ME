@@ -172,7 +172,7 @@ export default function Journal() {
           photosEnabled
           busy={busy}
           onClose={() => setNewEntryDate(undefined)}
-          onSave={(body, photos) => create(newEntryDate, body, photos)}
+          onSave={(draft) => create(newEntryDate, draft)}
         />
       )}
       {pendingDelete && (
