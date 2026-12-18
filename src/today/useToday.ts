@@ -15,7 +15,6 @@ import {
   keepLocalDraft,
   restoreDraft,
   hasDraft,
-  hasJournalChanges,
   type EditorState,
 } from '../journal/journalEditor';
 import { useJournalEditor } from '../journal/useJournalEditor';
@@ -38,8 +37,6 @@ export function useToday() {
   const { loadEntry, loadPastEntries, saveEntry, deleteEntry } =
     useJournalEntry();
   const drafts = useJournalDraft();
-  const [draftDate, setDraftDate] = useState<string>();
-  const [draftDates, setDraftDates] = useState<string[]>([]);
   const isFocused = useIsFocused();
   const today = useTodayDate();
   const [journal, editor] = useJournalEditor<TodayJournal>(drafts.change, {
@@ -50,7 +47,7 @@ export function useToday() {
   const { set: setJournal } = editor;
   const { date, entry, draft, message = '' } = journal;
   const draftPhotos = draft?.photos ?? emptyPhotos;
-  const targetDate = hasDraft(journal) ? date : (draftDate ?? today);
+  const targetDate = hasDraft(journal) ? date : today;
   const body = draft?.body ?? entry?.body ?? '';
   const [past, setPast] = useState<Entry[]>([]);
   const [pastStatus, setPastStatus] = useState<LoadStatus>('loading');
@@ -72,17 +69,14 @@ export function useToday() {
       const version = writeVersion.current;
       try {
         const db = await getDatabase();
-        const [entry, preference, stored, dates] = await Promise.all([
+        const [entry, preference, stored] = await Promise.all([
           loadEntry(key).catch(() => undefined),
           db.getFirstAsync<{ value: Cycle }>(
             "SELECT value FROM settings WHERE key = 'cycle'",
           ),
           drafts.load(key),
-          drafts.dates(),
         ]);
         if (!active) return;
-        if (version === writeVersion.current)
-          setDraftDates(dates.map((row) => row.date));
         setJournal((current) => {
           if (version !== writeVersion.current) return current;
           if (keepLocalDraft(before, current)) {
@@ -97,7 +91,6 @@ export function useToday() {
               date: key,
               entry: entry ?? null,
               draft: stored,
-              message: '기기에 저장된 초안을 불러왔어요.',
             };
           }
           return {
@@ -225,17 +218,10 @@ export function useToday() {
       }
       const savedEntry = result.entry;
       writeVersion.current += 1;
-      try {
-        if (await result.cleanup) {
-          const dates = await drafts.dates();
-          setDraftDates(dates.map((row) => row.date));
-        } else Alert.alert('기기 초안을 정리하지 못했어요.');
-      } catch {
+      if (!(await result.cleanup))
         Alert.alert('기기 초안을 정리하지 못했어요.');
-      }
       const outcome = complete(savedEntry.updatedAt);
       if (outcome === 'unchanged') {
-        setDraftDate(undefined);
         setJournal({ date, entry: savedEntry });
       } else if (outcome === 'continued')
         setJournal({ ...editor.read(), entry: savedEntry });
@@ -266,7 +252,6 @@ export function useToday() {
         retryToday();
       } else {
         writeVersion.current += 1;
-        setDraftDate(undefined);
         setJournal((current) =>
           current.date === date ? { date, entry: null } : current,
         );
@@ -322,38 +307,11 @@ export function useToday() {
     editor.change(date, patch, initialDraft());
   }
 
-  function leaveDraft() {
-    setDraftDate(undefined);
-    setJournal((current) => ({ date: current.date, entry: current.entry }));
-    void drafts.flush(date).then(
-      () =>
-        drafts
-          .dates()
-          .then((dates) => setDraftDates(dates.map((row) => row.date)))
-          .catch(() => Alert.alert('초안 목록을 불러오지 못했어요.')),
-      () => Alert.alert(draftFailureMessage),
-    );
-  }
-
-  function openDraft(nextDate: string) {
-    if (writing.current) return;
-    leaveDraft();
-    setStatus('loading');
-    setDraftDate(nextDate);
-    setRetry((count) => count + 1);
-  }
-
   function cancelEdit() {
     if (writing.current) return;
     discard.request(entry, () => {
       writeVersion.current++;
-      setDraftDates((dates) => dates.filter((item) => item !== date));
-      setDraftDate(undefined);
       setJournal((current) => ({ date: current.date, entry: current.entry }));
-      void drafts.dates().then(
-        (dates) => setDraftDates(dates.map((row) => row.date)),
-        () => Alert.alert('초안 목록을 불러오지 못했어요.'),
-      );
     });
   }
 
@@ -369,9 +327,7 @@ export function useToday() {
     draftPhotos,
     changePhotos: (photos: EntryPhoto[]) => changeDraft({ photos }),
     editing: entry !== null && draft !== undefined,
-    isDraftOpen: !!draft && (!entry || hasJournalChanges(draft, entry)),
-    draftDates,
-    openDraft,
+    canCancel: draft !== undefined,
     discardDialog: discard.dialog,
     edit,
     cancelEdit,

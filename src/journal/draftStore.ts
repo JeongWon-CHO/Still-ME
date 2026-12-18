@@ -30,14 +30,6 @@ export async function loadDraft(
   );
 }
 
-export async function listDraftDates(owner: string) {
-  const db = await getDatabase();
-  return db.getAllAsync<{ date: string }>(
-    'SELECT date FROM journal_drafts WHERE owner = ? ORDER BY updated_at DESC',
-    owner,
-  );
-}
-
 export async function saveDraft(
   owner: string,
   date: string,

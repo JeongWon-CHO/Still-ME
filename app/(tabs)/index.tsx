@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Alert, Modal, StyleSheet, View } from 'react-native';
-import { dateLabel } from '../../src/dates';
 import { Dialog } from '../../src/Dialog';
 import type { EntryPhoto } from '../../src/journal/entryPhotos';
 import { JournalEntryModal } from '../../src/journal/JournalEntryModal';
@@ -99,31 +98,10 @@ export default function Today() {
                 onChangePhotos={today.changePhotos}
                 onSave={today.save}
                 saveLabel={today.editing ? '변경 사항 저장' : '저장'}
-                onCancel={
-                  today.isDraftOpen || today.editing
-                    ? today.cancelEdit
-                    : undefined
-                }
+                onCancel={today.canCancel ? today.cancelEdit : undefined}
               />
             )}
           </View>
-          {today.draftDates.some(
-            (date) => date !== today.date || !today.isDraftOpen,
-          ) && (
-            <View style={styles.card}>
-              <Text style={styles.heading}>저장된 초안</Text>
-              {today.draftDates
-                .filter((date) => date !== today.date || !today.isDraftOpen)
-                .map((date) => (
-                  <Button
-                    key={date}
-                    label={dateLabel(date)}
-                    disabled={today.busy}
-                    onPress={() => today.openDraft(date)}
-                  />
-                ))}
-            </View>
-          )}
           <JournalHistory
             past={today.past}
             pastStatus={today.pastStatus}

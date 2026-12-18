@@ -3,7 +3,6 @@ import { Alert, AppState } from 'react-native';
 import { useAccountId } from '../auth/AccountScope';
 import {
   deleteDraft,
-  listDraftDates,
   loadDraft,
   saveDraft,
   type JournalDraft,
@@ -43,14 +42,6 @@ export function createDraftQueue(owner: string) {
     async load(date: string) {
       await flush(date);
       return loadDraft(owner, date);
-    },
-    async dates() {
-      await Promise.all(
-        [...pending.keys()]
-          .filter((key) => key.startsWith(prefix))
-          .map((key) => flush(key.slice(prefix.length))),
-      );
-      return listDraftDates(owner);
     },
     change(date: string, draft: JournalDraft, immediate = false) {
       const key = prefix + date;
