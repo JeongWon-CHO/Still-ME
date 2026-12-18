@@ -1,7 +1,5 @@
 import { Alert } from 'react-native';
-import type { SaveResult } from './saveJournalDraft';
-
-export const draftFailureMessage = '기기에 초안을 저장하지 못했어요.';
+import type { SaveResult } from './saveJournalEdit';
 
 export function showSaveAlerts(
   result: SaveResult,
@@ -17,18 +15,13 @@ export function showSaveAlerts(
     case 'conflict':
       Alert.alert(
         messages.conflict ??
-          '저장된 일기가 바뀌었어요. 초안은 기기에 남아 있어요.',
+          '저장된 일기가 바뀌었어요. 작성 중인 내용은 아직 저장되지 않았어요.',
       );
       return;
     case 'error':
-      Alert.alert(
-        result.stage === 'draft' ? draftFailureMessage : messages.failure,
-      );
+      Alert.alert(messages.failure);
       return;
     case 'success':
-      void result.cleanup.then((ok) => {
-        if (!ok) Alert.alert('기기 초안을 정리하지 못했어요.');
-      });
       return result.entry;
   }
 }

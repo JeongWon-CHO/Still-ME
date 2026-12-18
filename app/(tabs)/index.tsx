@@ -94,7 +94,7 @@ export default function Today() {
                 saving={today.busy}
                 message={today.message}
                 onChangeBody={today.changeBody}
-                photos={today.draftPhotos}
+                photos={today.editPhotos}
                 onChangePhotos={today.changePhotos}
                 onSave={today.save}
                 saveLabel={today.editing ? '변경 사항 저장' : '저장'}

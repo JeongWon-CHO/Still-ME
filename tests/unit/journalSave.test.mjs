@@ -1,83 +1,63 @@
 import { expect, test, vi } from 'vitest';
-import { saveJournalDraft } from '../../src/journal/saveJournalDraft';
+import { saveJournalEdit } from '../../src/journal/saveJournalEdit';
 
 const date = '2026-12-18';
 function setup() {
   return {
     date,
-    draft: { body: '  일기  ', photos: [{ id: 'a' }], originalVersion: 'v1' },
-    drafts: { flush: vi.fn(async () => {}), complete: vi.fn(async () => {}) },
+    content: { body: '  일기  ', photos: [{ id: 'a' }], originalVersion: 'v1' },
+
     saveEntry: vi.fn(async () => 'v2'),
   };
 }
 
 test.each(['', '   '])('empty body %j skips storage', async (body) => {
   const input = setup();
-  input.draft.body = body;
-  expect((await saveJournalDraft(input)).status).toBe('empty');
-  expect(input.drafts.flush).not.toHaveBeenCalled();
+  input.content.body = body;
+  expect((await saveJournalEdit(input)).status).toBe('empty');
   expect(input.saveEntry).not.toHaveBeenCalled();
 });
 
-test('waits for flush and saves trimmed text but completes the exact original draft', async () => {
+test('trims server text without changing the editor input', async () => {
   const input = setup();
-  const pending = Promise.withResolvers();
-  input.drafts.flush.mockReturnValue(pending.promise);
-  const saving = saveJournalDraft(input);
-  await Promise.resolve();
-  expect(input.saveEntry).not.toHaveBeenCalled();
-  pending.resolve();
-  const result = await saving;
+  const result = await saveJournalEdit(input);
+  expect(input.content.body).toBe('  일기  ');
   expect(input.saveEntry).toHaveBeenCalledWith(date, '일기', {
-    photos: input.draft.photos,
+    photos: input.content.photos,
     onlyIfMissing: false,
     originalVersion: 'v1',
   });
   expect(result.entry).toEqual({
     date,
     body: '일기',
-    photos: input.draft.photos,
+    photos: input.content.photos,
     updatedAt: 'v2',
   });
-  expect(input.drafts.complete).toHaveBeenCalledWith(date, {
-    body: '  일기  ',
-    photos: [{ id: 'a' }],
-    originalVersion: 'v1',
-  });
-  expect(await result.cleanup).toBe(true);
 });
-
-test('new draft only inserts', async () => {
+test('new content only inserts', async () => {
   const input = setup();
-  input.draft.originalVersion = null;
-  await saveJournalDraft(input);
+  input.content.originalVersion = null;
+  await saveJournalEdit(input);
   expect(input.saveEntry.mock.calls[0][2]).toMatchObject({
     onlyIfMissing: true,
     originalVersion: undefined,
   });
 });
 
-test.each(['draft', 'save'])('preserves draft on %s failure', async (stage) => {
+test('a failed save leaves text and photos ready for retry', async () => {
   const input = setup();
-  const error = new Error(stage);
-  (stage === 'draft' ? input.drafts.flush : input.saveEntry).mockRejectedValue(
-    error,
-  );
-  expect(await saveJournalDraft(input)).toEqual({
-    status: 'error',
-    stage,
-    error,
-  });
-  if (stage === 'draft') expect(input.saveEntry).not.toHaveBeenCalled();
-  expect(input.drafts.complete).not.toHaveBeenCalled();
+  const before = structuredClone(input.content);
+  const error = Error('offline');
+  input.saveEntry.mockRejectedValueOnce(error);
+  expect(await saveJournalEdit(input)).toEqual({ status: 'error', error });
+  expect(input.content).toEqual(before);
+  expect((await saveJournalEdit(input)).status).toBe('success');
 });
-
 test('conflict never retries automatically', async () => {
   const input = setup();
   input.saveEntry.mockResolvedValue(null);
-  expect(await saveJournalDraft(input)).toEqual({ status: 'conflict' });
+  expect(await saveJournalEdit(input)).toEqual({ status: 'conflict' });
   expect(input.saveEntry).toHaveBeenCalledTimes(1);
-  expect(input.drafts.complete).not.toHaveBeenCalled();
 });
 
 test.each(['latest', null])(
@@ -88,25 +68,11 @@ test.each(['latest', null])(
       version ? { updatedAt: version } : null,
     );
     input.saveEntry.mockResolvedValue(null);
-    expect((await saveJournalDraft(input)).status).toBe('conflict');
+    expect((await saveJournalEdit(input)).status).toBe('conflict');
     expect(input.loadLatest).toHaveBeenCalledWith(date);
     expect(input.saveEntry.mock.calls[0][2]).toMatchObject({
       onlyIfMissing: version === null,
       originalVersion: version ?? undefined,
     });
-    expect(input.drafts.complete).not.toHaveBeenCalled();
   },
 );
-
-test('cleanup failure does not invalidate a successful retry', async () => {
-  const input = setup();
-  input.loadLatest = async () => ({ updatedAt: 'latest' });
-  input.drafts.complete.mockRejectedValue(new Error('sqlite'));
-  const result = await saveJournalDraft(input);
-  expect(result.status).toBe('success');
-  expect(await result.cleanup).toBe(false);
-  expect(input.drafts.complete).toHaveBeenCalledWith(
-    date,
-    expect.objectContaining({ originalVersion: 'v1' }),
-  );
-});

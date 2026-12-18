@@ -3,7 +3,6 @@ import { useJournalDiscard } from './useJournalDiscard';
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  Alert,
   Animated,
   Easing,
   Keyboard,
@@ -24,16 +23,18 @@ import { dateLabel } from '../dates';
 import { Button, color, Page, styles, Text } from '../ui';
 import { EntryEditor } from './EntryEditor';
 import { useJournalEditor } from './useJournalEditor';
-import { initialDraft, type EditorState } from './journalEditor';
-import { useJournalDraft } from './useJournalDraft';
-import type { JournalDraft } from './draftStore';
+import {
+  initialEdit,
+  type EditorState,
+  type JournalEdit,
+} from './journalEditor';
 
 type Props = {
   date: string;
   busy: boolean;
   photosEnabled: boolean;
   onClose: () => void;
-  onSave: (draft: JournalDraft) => Promise<string | undefined>;
+  onSave: (content: JournalEdit) => Promise<string | undefined>;
 };
 
 export function JournalWriteSheet({
@@ -43,19 +44,19 @@ export function JournalWriteSheet({
   onClose,
   onSave,
 }: Props) {
-  const drafts = useJournalDraft();
-  const [state, editor] = useJournalEditor<EditorState>(drafts.change, {
+  const [state, editor] = useJournalEditor<EditorState>({
     date,
+    content: initialEdit(),
   });
-  const draft = state.date === date ? state.draft : undefined;
-  const { body, photos, originalVersion } = draft ?? initialDraft();
+  const content = state.date === date ? state.content : undefined;
+  const { body, photos } = content ?? initialEdit();
   const [expanded, setExpanded] = useState(false);
   const [height, setHeight] = useState(0);
   const [progress] = useState(() => new Animated.Value(0));
   const reduceMotion = useRef(false);
   const closing = useRef(false);
   const created = useRef<EntryWithPhotos | null>(null);
-  const discard = useJournalDiscard(editor.read, drafts.complete);
+  const discard = useJournalDiscard(editor.read);
   const insets = useSafeAreaInsets();
   const bottomInset = initialWindowMetrics?.insets.bottom ?? insets.bottom;
   const { height: windowHeight, fontScale } = useWindowDimensions();
@@ -75,24 +76,6 @@ export function JournalWriteSheet({
     });
     return () => progress.stopAnimation();
   }, [progress]);
-
-  useEffect(() => {
-    let active = true;
-    void drafts
-      .load(date)
-      .then((stored) => {
-        if (!active) return;
-        created.current = null;
-        editor.set({ date, draft: stored ?? initialDraft() });
-      })
-      .catch(() => {
-        if (active)
-          Alert.alert('기기 초안을 불러오지 못했어요. 닫고 다시 열어 주세요.');
-      });
-    return () => {
-      active = false;
-    };
-  }, [date, drafts, editor]);
 
   function animate(
     toValue: number,
@@ -116,8 +99,8 @@ export function JournalWriteSheet({
   }
 
   function cancel() {
-    if (busy || closing.current || discard.busy) return;
-    if (!expanded || !draft) dismiss();
+    if (busy || closing.current) return;
+    if (!expanded || !content) dismiss();
     else
       discard.request(created.current, () => {
         editor.finish();
@@ -200,23 +183,15 @@ export function JournalWriteSheet({
                     body={body}
                     photos={photos}
                     photosEnabled={photosEnabled}
-                    busy={busy || discard.busy || !draft}
+                    busy={busy || !content}
                     placeholder="그날의 하루를 기록해 보세요"
                     onChange={(body) => editor.change(date, { body })}
                     onChangePhotos={(photos) => editor.change(date, { photos })}
                     onCancel={cancel}
                     onSave={async () => {
-                      if (!draft || closing.current) return;
-                      if (
-                        originalVersion !== (created.current?.updatedAt ?? null)
-                      ) {
-                        Alert.alert(
-                          '수정하던 일기가 더 이상 없어요. 초안은 기기에 남아 있어요.',
-                        );
-                        return;
-                      }
-                      const complete = editor.trackSave(draft);
-                      const version = await onSave(draft);
+                      if (!content || closing.current) return;
+                      const complete = editor.trackSave(content);
+                      const version = await onSave(content);
                       if (!version) return;
                       const outcome = complete(version);
                       if (outcome === 'continued')

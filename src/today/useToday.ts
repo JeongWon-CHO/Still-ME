@@ -11,16 +11,13 @@ import {
   type EntryWithPhotos,
 } from '../store';
 import {
-  initialDraft,
-  keepLocalDraft,
-  restoreDraft,
-  hasDraft,
+  initialEdit,
+  keepLocalEdit,
+  hasActiveEdit,
   type EditorState,
 } from '../journal/journalEditor';
 import { useJournalEditor } from '../journal/useJournalEditor';
-import { draftFailureMessage } from '../journal/journalSaveAlerts';
-import { saveJournalDraft } from '../journal/saveJournalDraft';
-import { useJournalDraft } from '../journal/useJournalDraft';
+import { saveJournalEdit } from '../journal/saveJournalEdit';
 import { useJournalEntry } from '../journal/useJournalEntry';
 import { useTodayDate } from '../useTodayDate';
 
@@ -36,19 +33,19 @@ type TodayJournal = EditorState & {
 export function useToday() {
   const { loadEntry, loadPastEntries, saveEntry, deleteEntry } =
     useJournalEntry();
-  const drafts = useJournalDraft();
+
   const isFocused = useIsFocused();
   const today = useTodayDate();
-  const [journal, editor] = useJournalEditor<TodayJournal>(drafts.change, {
+  const [journal, editor] = useJournalEditor<TodayJournal>({
     date: today,
     entry: null,
   });
-  const discard = useJournalDiscard(editor.read, drafts.complete);
+  const discard = useJournalDiscard(editor.read);
   const { set: setJournal } = editor;
-  const { date, entry, draft, message = '' } = journal;
-  const draftPhotos = draft?.photos ?? emptyPhotos;
-  const targetDate = hasDraft(journal) ? date : today;
-  const body = draft?.body ?? entry?.body ?? '';
+  const { date, entry, content, message = '' } = journal;
+  const editPhotos = content?.photos ?? emptyPhotos;
+  const targetDate = hasActiveEdit(journal) ? date : today;
+  const body = content?.body ?? entry?.body ?? '';
   const [past, setPast] = useState<Entry[]>([]);
   const [pastStatus, setPastStatus] = useState<LoadStatus>('loading');
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -69,28 +66,20 @@ export function useToday() {
       const version = writeVersion.current;
       try {
         const db = await getDatabase();
-        const [entry, preference, stored] = await Promise.all([
+        const [entry, preference] = await Promise.all([
           loadEntry(key).catch(() => undefined),
           db.getFirstAsync<{ value: Cycle }>(
             "SELECT value FROM settings WHERE key = 'cycle'",
           ),
-          drafts.load(key),
         ]);
         if (!active) return;
         setJournal((current) => {
           if (version !== writeVersion.current) return current;
-          if (keepLocalDraft(before, current)) {
+          if (keepLocalEdit(before, current)) {
             if (current.date !== key) return current;
             return {
               ...current,
               entry: entry === undefined ? current.entry : entry,
-            };
-          }
-          if (stored) {
-            return {
-              date: key,
-              entry: entry ?? null,
-              draft: stored,
             };
           }
           return {
@@ -98,7 +87,7 @@ export function useToday() {
             entry: entry ?? null,
             message:
               entry === undefined
-                ? '일기를 불러오지 못했어요. 초안은 기기에 저장할 수 있어요.'
+                ? '일기를 불러오지 못했어요. 저장하기 전에는 앱을 종료하지 마세요.'
                 : undefined,
           };
         });
@@ -115,7 +104,7 @@ export function useToday() {
     return () => {
       active = false;
     };
-  }, [targetDate, isFocused, retry, loadEntry, drafts, setJournal, editor]);
+  }, [targetDate, isFocused, retry, loadEntry, setJournal, editor]);
 
   useEffect(() => {
     if (historyVersion === 0) return;
@@ -140,54 +129,34 @@ export function useToday() {
     await writeEntry();
   }
 
-  async function edit() {
+  function edit() {
     if (!entry || writing.current) return;
-    writing.current = true;
-    setBusy(true);
-    try {
-      const restored = await restoreDraft(drafts.load, entry, entry.photos);
-      setJournal((current) =>
-        current.date !== date || current.entry?.updatedAt !== entry.updatedAt
-          ? current
-          : {
-              ...current,
-              draft: restored,
-            },
-      );
-    } catch {
-      Alert.alert('기기 초안을 불러오지 못했어요.');
-    } finally {
-      setBusy(false);
-      writing.current = false;
-    }
+    setJournal((current) =>
+      current.date === date && current.entry?.updatedAt === entry.updatedAt
+        ? { ...current, content: initialEdit(entry) }
+        : current,
+    );
   }
 
   async function writeEntry(replaceChangedEntry = false) {
     if (
       writing.current ||
       editor.read().date !== date ||
-      editor.read().draft !== draft
+      editor.read().content !== content
     )
       return false;
     writing.current = true;
     setBusy(true);
     try {
-      const complete = editor.trackSave(draft);
-      const result = await saveJournalDraft({
+      const complete = editor.trackSave(content);
+      const result = await saveJournalEdit({
         date,
-        drafts,
         saveEntry,
-        draft: draft ?? initialDraft(entry ?? undefined),
+        content: content ?? initialEdit(entry ?? undefined),
         loadLatest: replaceChangedEntry ? loadEntry : undefined,
       });
-      if (
-        result.status === 'empty' ||
-        (result.status === 'error' && result.stage === 'draft')
-      ) {
-        const message =
-          result.status === 'empty'
-            ? '일기 내용을 입력해 주세요.'
-            : draftFailureMessage;
+      if (result.status === 'empty') {
+        const message = '일기 내용을 입력해 주세요.';
         setJournal((current) =>
           current.date === date ? { ...current, message } : current,
         );
@@ -199,17 +168,18 @@ export function useToday() {
           current.date === date
             ? {
                 ...current,
-                message: '저장된 일기가 바뀌었어요. 초안은 기기에 남아 있어요.',
+                message:
+                  '저장된 일기가 바뀌었어요. 작성 중인 내용은 아직 저장되지 않았어요.',
               }
             : current,
         );
         Alert.alert(
           '저장된 일기가 바뀌었어요',
-          '이 초안의 본문과 사진으로 저장된 일기를 바꿀까요?',
+          '현재 작성한 내용과 사진으로 바꿀까요?',
           [
-            { text: '초안 유지', style: 'cancel' },
+            { text: '계속 작성', style: 'cancel' },
             {
-              text: '이 초안으로 저장',
+              text: '덮어쓰기',
               onPress: () => void writeEntry(true),
             },
           ],
@@ -218,8 +188,6 @@ export function useToday() {
       }
       const savedEntry = result.entry;
       writeVersion.current += 1;
-      if (!(await result.cleanup))
-        Alert.alert('기기 초안을 정리하지 못했어요.');
       const outcome = complete(savedEntry.updatedAt);
       if (outcome === 'unchanged') {
         setJournal({ date, entry: savedEntry });
@@ -300,11 +268,11 @@ export function useToday() {
     setHistoryVersion((version) => version + 1);
   }
 
-  function changeDraft(patch: { body: string } | { photos: EntryPhoto[] }) {
+  function changeContent(patch: { body: string } | { photos: EntryPhoto[] }) {
     const current = editor.read();
-    if (current.date !== date || (!current.draft && current.entry)) return;
+    if (current.date !== date || (!current.content && current.entry)) return;
     if (current.message) setJournal({ ...current, message: undefined });
-    editor.change(date, patch, initialDraft());
+    editor.change(date, patch, initialEdit());
   }
 
   function cancelEdit() {
@@ -323,15 +291,15 @@ export function useToday() {
     retryToday,
     entry,
     body,
-    changeBody: (body: string) => changeDraft({ body }),
-    draftPhotos,
-    changePhotos: (photos: EntryPhoto[]) => changeDraft({ photos }),
-    editing: entry !== null && draft !== undefined,
-    canCancel: draft !== undefined,
+    changeBody: (body: string) => changeContent({ body }),
+    editPhotos,
+    changePhotos: (photos: EntryPhoto[]) => changeContent({ photos }),
+    editing: entry !== null && content !== undefined,
+    canCancel: content !== undefined,
     discardDialog: discard.dialog,
     edit,
     cancelEdit,
-    busy: busy || discard.busy,
+    busy,
     message,
     save,
     remove,
