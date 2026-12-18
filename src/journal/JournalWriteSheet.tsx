@@ -210,19 +210,7 @@ export function JournalWriteSheet({
                         );
                         return;
                       }
-                      try {
-                        await drafts.flush(date);
-                        if (await onSave(body, photos)) {
-                          void drafts
-                            .complete(date, { body, photos, originalVersion })
-                            .catch(() =>
-                              Alert.alert('기기 초안을 정리하지 못했어요.'),
-                            );
-                          dismiss();
-                        }
-                      } catch {
-                        Alert.alert('기기에 초안을 저장하지 못했어요.');
-                      }
+                      if (await onSave(body, photos)) dismiss();
                     }}
                   />
                 </View>
