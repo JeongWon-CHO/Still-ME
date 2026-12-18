@@ -19,7 +19,7 @@ export function useJournal(openDate?: string) {
   const today = useTodayDate();
   const [browsedMonth, setBrowsedMonth] = useState<Date>();
   const [entries, setEntries] = useState(emptyEntries);
-  const [loadedMonth, setLoadedMonth] = useState<string>();
+  const [loadedMonthKey, setLoadedMonthKey] = useState<string>();
   const writeVersion = useRef(0);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -29,6 +29,7 @@ export function useJournal(openDate?: string) {
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const [pendingDelete, setPendingDelete] = useState<Entry>();
+  const [reload, setReload] = useState(0);
   const [deleteError, setDeleteError] = useState(false);
   const month =
     browsedMonth ??
@@ -37,6 +38,8 @@ export function useJournal(openDate?: string) {
   const index = month.getMonth();
   const start = dayKey(new Date(year, index, 1));
   const end = dayKey(new Date(year, index + 1, 1));
+
+  const monthKey = start + ':' + reload;
 
   useFocusEffect(
     useCallback(() => {
@@ -59,7 +62,7 @@ export function useJournal(openDate?: string) {
                     ? current
                     : rows,
                 );
-                setLoadedMonth(start);
+                setLoadedMonthKey(monthKey);
               }
               setError(false);
             }
@@ -74,7 +77,7 @@ export function useJournal(openDate?: string) {
       return () => {
         active = false;
       };
-    }, [start, end, loadEntriesInRange]),
+    }, [monthKey, start, end, loadEntriesInRange]),
   );
 
   async function edit(entry: Entry) {
@@ -175,7 +178,7 @@ export function useJournal(openDate?: string) {
   async function create(date: string, body: string, photos: EntryPhoto[]) {
     if (
       working.current ||
-      loadedMonth !== start ||
+      loadedMonthKey !== monthKey ||
       date < start ||
       date >= end ||
       date > dayKey(new Date())
@@ -234,7 +237,16 @@ export function useJournal(openDate?: string) {
     working.current = true;
     setBusy(true);
     try {
-      await deleteEntry(pendingDelete.date);
+      if ((await deleteEntry(pendingDelete)) === 'conflict') {
+        setPendingDelete(undefined);
+        setLoading(true);
+        setReload((value) => value + 1);
+        Alert.alert(
+          '일기가 변경되어 삭제하지 않았어요.',
+          '최신 내용을 확인해 주세요.',
+        );
+        return;
+      }
       writeVersion.current += 1;
       setEntries((rows) =>
         rows.filter((row) => row.date !== pendingDelete.date),
@@ -252,9 +264,9 @@ export function useJournal(openDate?: string) {
     year,
     index,
     today,
-    entries: loadedMonth === start ? entries : emptyEntries,
-    canCreate: loadedMonth === start && !loading && !error,
-    loading: loadedMonth !== start && loading,
+    entries: loadedMonthKey === monthKey ? entries : emptyEntries,
+    canCreate: loadedMonthKey === monthKey && !loading && !error,
+    loading: loadedMonthKey !== monthKey && loading,
     error,
     editing,
     cancelEdit,

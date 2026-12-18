@@ -185,66 +185,58 @@ export function useToday() {
   }
 
   async function writeEntry(
-    next: Omit<EntryWithPhotos, 'updatedAt'> | null,
+    next: Omit<EntryWithPhotos, 'updatedAt'>,
     replaceChangedEntry = false,
   ) {
     if (writing.current) return false;
     writing.current = true;
     setBusy(true);
     try {
-      let savedEntry: EntryWithPhotos | null = null;
       const originalVersion =
         journal.originalVersion === undefined
           ? (entry?.updatedAt ?? null)
           : journal.originalVersion;
-      if (next) {
-        await drafts.flush(date);
-        const saveVersion = replaceChangedEntry
-          ? ((await loadEntry(date))?.updatedAt ?? null)
-          : originalVersion;
-        const saved = await saveEntry(date, next.body, {
-          photos: next.photos,
-          onlyIfMissing: saveVersion === null,
-          originalVersion: saveVersion ?? undefined,
-        });
-        if (!saved) {
-          setJournal((current) =>
-            current.date === date
-              ? {
-                  ...current,
-                  message:
-                    '저장된 일기가 바뀌었어요. 초안은 기기에 남아 있어요.',
-                }
-              : current,
-          );
-          Alert.alert(
-            '저장된 일기가 바뀌었어요',
-            '이 초안의 본문과 사진으로 저장된 일기를 바꿀까요?',
-            [
-              { text: '초안 유지', style: 'cancel' },
-              {
-                text: '이 초안으로 저장',
-                onPress: () => void writeEntry(next, true),
-              },
-            ],
-          );
-          return false;
-        }
-        savedEntry = { ...next, updatedAt: saved };
-      } else {
-        await deleteEntry(date);
+      await drafts.flush(date);
+      const saveVersion = replaceChangedEntry
+        ? ((await loadEntry(date))?.updatedAt ?? null)
+        : originalVersion;
+      const saved = await saveEntry(date, next.body, {
+        photos: next.photos,
+        onlyIfMissing: saveVersion === null,
+        originalVersion: saveVersion ?? undefined,
+      });
+      if (!saved) {
+        setJournal((current) =>
+          current.date === date
+            ? {
+                ...current,
+                message: '저장된 일기가 바뀌었어요. 초안은 기기에 남아 있어요.',
+              }
+            : current,
+        );
+        Alert.alert(
+          '저장된 일기가 바뀌었어요',
+          '이 초안의 본문과 사진으로 저장된 일기를 바꿀까요?',
+          [
+            { text: '초안 유지', style: 'cancel' },
+            {
+              text: '이 초안으로 저장',
+              onPress: () => void writeEntry(next, true),
+            },
+          ],
+        );
+        return false;
       }
+      const savedEntry = { ...next, updatedAt: saved };
       writeVersion.current += 1;
       try {
-        if (next) {
-          await drafts.complete(date, {
-            body,
-            photos: next.photos,
-            originalVersion,
-          });
-          const dates = await drafts.dates();
-          setDraftDates(dates.map((row) => row.date));
-        }
+        await drafts.complete(date, {
+          body,
+          photos: next.photos,
+          originalVersion,
+        });
+        const dates = await drafts.dates();
+        setDraftDates(dates.map((row) => row.date));
       } catch {
         Alert.alert('기기 초안을 정리하지 못했어요.');
       }
@@ -254,17 +246,39 @@ export function useToday() {
       );
       return true;
     } catch {
-      if (next) {
+      setJournal((current) =>
+        current.date === date
+          ? {
+              ...current,
+              message: '저장하지 못했어요. 다시 시도해 주세요.',
+            }
+          : current,
+      );
+      return false;
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function remove(target: Pick<Entry, 'date' | 'updatedAt'>) {
+    if (writing.current || target.date !== date) return 'failed';
+    writing.current = true;
+    setBusy(true);
+    try {
+      const result = await deleteEntry(target);
+      if (result === 'conflict') {
+        retryToday();
+      } else {
+        writeVersion.current += 1;
+        setDraftDate(undefined);
         setJournal((current) =>
-          current.date === date
-            ? {
-                ...current,
-                message: '저장하지 못했어요. 다시 시도해 주세요.',
-              }
-            : current,
+          current.date === date ? { date, entry: null } : current,
         );
       }
-      return false;
+      return result;
+    } catch {
+      return 'failed';
     } finally {
       writing.current = false;
       setBusy(false);
@@ -380,7 +394,7 @@ export function useToday() {
     busy,
     message,
     save,
-    remove: () => writeEntry(null),
+    remove,
     pastStatus,
     retryPast,
     past,
