@@ -1,3 +1,4 @@
+import { confirmJournalConflict } from '../journal/journalSaveAlerts';
 import { useJournalDiscard } from '../journal/useJournalDiscard';
 import { useIsFocused } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -31,7 +32,7 @@ type TodayJournal = EditorState & {
 };
 
 export function useToday() {
-  const { loadEntry, loadPastEntries, saveEntry, deleteEntry } =
+  const { loadEntry, loadPastEntries, loadVersion, saveEntry, deleteEntry } =
     useJournalEntry();
 
   const isFocused = useIsFocused();
@@ -125,10 +126,6 @@ export function useToday() {
     };
   }, [date, cycle, limit, historyVersion, loadPastEntries]);
 
-  async function save() {
-    await writeEntry();
-  }
-
   function edit() {
     if (!entry || writing.current) return;
     setJournal((current) =>
@@ -138,13 +135,13 @@ export function useToday() {
     );
   }
 
-  async function writeEntry(replaceChangedEntry = false) {
+  async function save() {
     if (
       writing.current ||
       editor.read().date !== date ||
       editor.read().content !== content
     )
-      return false;
+      return;
     writing.current = true;
     setBusy(true);
     try {
@@ -152,39 +149,33 @@ export function useToday() {
       const result = await saveJournalEdit({
         date,
         saveEntry,
+        conflict: {
+          loadVersion,
+          confirm: confirmJournalConflict,
+          read: editor.read,
+        },
         content: content ?? initialEdit(entry ?? undefined),
-        loadLatest: replaceChangedEntry ? loadEntry : undefined,
       });
       if (result.status === 'empty') {
         const message = '일기 내용을 입력해 주세요.';
         setJournal((current) =>
           current.date === date ? { ...current, message } : current,
         );
-        return false;
+        return;
       }
       if (result.status === 'error') throw result.error;
+      if (result.status === 'cancelled') return;
       if (result.status === 'conflict') {
         setJournal((current) =>
           current.date === date
             ? {
                 ...current,
                 message:
-                  '저장된 일기가 바뀌었어요. 작성 중인 내용은 아직 저장되지 않았어요.',
+                  '이미 이 날짜에 쓴 일기가 있어요. 작성 중인 내용은 아직 저장되지 않았어요.',
               }
             : current,
         );
-        Alert.alert(
-          '저장된 일기가 바뀌었어요',
-          '현재 작성한 내용과 사진으로 바꿀까요?',
-          [
-            { text: '계속 작성', style: 'cancel' },
-            {
-              text: '덮어쓰기',
-              onPress: () => void writeEntry(true),
-            },
-          ],
-        );
-        return false;
+        return;
       }
       const savedEntry = result.entry;
       writeVersion.current += 1;
@@ -193,7 +184,6 @@ export function useToday() {
         setJournal({ date, entry: savedEntry });
       } else if (outcome === 'continued')
         setJournal({ ...editor.read(), entry: savedEntry });
-      return true;
     } catch {
       setJournal((current) =>
         current.date === date
@@ -203,7 +193,6 @@ export function useToday() {
             }
           : current,
       );
-      return false;
     } finally {
       writing.current = false;
       setBusy(false);

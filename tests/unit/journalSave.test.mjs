@@ -60,19 +60,76 @@ test('conflict never retries automatically', async () => {
   expect(input.saveEntry).toHaveBeenCalledTimes(1);
 });
 
-test.each(['latest', null])(
-  'explicit retry uses current version %s and can conflict again',
+function conflicting(version = 'v2') {
+  const input = setup();
+  input.saveEntry.mockResolvedValueOnce(null).mockResolvedValue('v3');
+  input.conflict = {
+    loadVersion: vi.fn(async () => version),
+    confirm: vi.fn(async () => true),
+    read: () => ({ date, content: input.content }),
+  };
+  return input;
+}
+
+test.each(['v2', null])(
+  'explicit confirmation retries only against %s',
   async (version) => {
-    const input = setup();
-    input.loadLatest = vi.fn(async () =>
-      version ? { updatedAt: version } : null,
-    );
-    input.saveEntry.mockResolvedValue(null);
-    expect((await saveJournalEdit(input)).status).toBe('conflict');
-    expect(input.loadLatest).toHaveBeenCalledWith(date);
-    expect(input.saveEntry.mock.calls[0][2]).toMatchObject({
+    const input = conflicting(version);
+    const result = await saveJournalEdit(input);
+    expect(result.status).toBe('success');
+    expect(input.conflict.loadVersion).toHaveBeenCalledWith(date);
+    expect(input.conflict.confirm).toHaveBeenCalledWith(version);
+    expect(input.saveEntry).toHaveBeenLastCalledWith(date, '일기', {
       onlyIfMissing: version === null,
       originalVersion: version ?? undefined,
+      photos: input.content.photos,
     });
   },
 );
+test.each(['v2', null])(
+  'continuing to write preserves input after conflict with %s',
+  async (version) => {
+    const input = conflicting(version);
+    const before = structuredClone(input.content);
+    input.conflict.confirm.mockResolvedValue(false);
+    expect(await saveJournalEdit(input)).toEqual({ status: 'cancelled' });
+    expect(input.saveEntry).toHaveBeenCalledTimes(1);
+    expect(input.content).toEqual(before);
+  },
+);
+test('a concurrent deletion requires fresh consent after overwrite confirmation', async () => {
+  const input = conflicting();
+  input.saveEntry.mockResolvedValueOnce(null);
+  input.conflict.loadVersion
+    .mockResolvedValueOnce('v2')
+    .mockResolvedValueOnce(null);
+  input.conflict.confirm
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false);
+  expect((await saveJournalEdit(input)).status).toBe('cancelled');
+  expect(input.conflict.confirm.mock.calls).toEqual([['v2'], [null]]);
+  expect(input.saveEntry).toHaveBeenCalledTimes(2);
+});
+test('a new entry never prompts to replace an existing one', async () => {
+  const input = conflicting();
+  input.content.originalVersion = null;
+  expect((await saveJournalEdit(input)).status).toBe('conflict');
+  expect(input.conflict.confirm).not.toHaveBeenCalled();
+  expect(input.saveEntry).toHaveBeenCalledTimes(1);
+});
+test('late input invalidates consent for an older edit', async () => {
+  const input = conflicting();
+  input.conflict.confirm.mockImplementation(async () => {
+    input.content = { ...input.content, body: 'new' };
+    return true;
+  });
+  expect((await saveJournalEdit(input)).status).toBe('cancelled');
+  expect(input.saveEntry).toHaveBeenCalledTimes(1);
+});
+test('a read failure is not permission to recreate an entry', async () => {
+  const input = conflicting();
+  input.conflict.loadVersion.mockRejectedValue(Error('offline'));
+  expect((await saveJournalEdit(input)).status).toBe('error');
+  expect(input.conflict.confirm).not.toHaveBeenCalled();
+  expect(input.saveEntry).toHaveBeenCalledTimes(1);
+});

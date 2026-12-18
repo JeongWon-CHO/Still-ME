@@ -34,7 +34,10 @@ type Props = {
   busy: boolean;
   photosEnabled: boolean;
   onClose: () => void;
-  onSave: (content: JournalEdit) => Promise<string | undefined>;
+  onSave: (
+    content: JournalEdit,
+    read: () => EditorState,
+  ) => Promise<string | undefined>;
 };
 
 export function JournalWriteSheet({
@@ -191,7 +194,7 @@ export function JournalWriteSheet({
                     onSave={async () => {
                       if (!content || closing.current) return;
                       const complete = editor.trackSave(content);
-                      const version = await onSave(content);
+                      const version = await onSave(content, editor.read);
                       if (!version) return;
                       const outcome = complete(version);
                       if (outcome === 'continued')

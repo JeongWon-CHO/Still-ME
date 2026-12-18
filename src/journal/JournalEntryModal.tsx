@@ -16,7 +16,7 @@ import { photoSummary, type EntryPhoto } from './entryPhotos';
 import { JournalPhotoPeek } from './JournalPhotoPeek';
 import { JournalPhotoViewer } from './JournalPhotoViewer';
 import { saveJournalEdit } from './saveJournalEdit';
-import { showSaveAlerts } from './journalSaveAlerts';
+import { confirmJournalConflict, showSaveAlerts } from './journalSaveAlerts';
 import { useJournalEditor } from './useJournalEditor';
 import { initialEdit, type EditorState } from './journalEditor';
 import { useJournalEntry } from './useJournalEntry';
@@ -28,7 +28,7 @@ type Props = {
 };
 
 export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
-  const { loadEntryPhotos, saveEntry } = useJournalEntry();
+  const { loadEntryPhotos, loadVersion, saveEntry } = useJournalEntry();
 
   const [photos, setPhotos] = useState<EntryPhoto[]>();
   const [error, setError] = useState(false);
@@ -79,6 +79,11 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
       const result = await saveJournalEdit({
         date: entry.date,
         saveEntry,
+        conflict: {
+          loadVersion,
+          confirm: confirmJournalConflict,
+          read: editor.read,
+        },
         content,
       });
       const updated = showSaveAlerts(result, {

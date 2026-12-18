@@ -7,7 +7,7 @@ import type { Entry, EntryWithPhotos } from '../store';
 import { useTodayDate } from '../useTodayDate';
 import { emptyPhotos, photoSummary, type EntryPhoto } from './entryPhotos';
 import { saveJournalEdit } from './saveJournalEdit';
-import { showSaveAlerts } from './journalSaveAlerts';
+import { confirmJournalConflict, showSaveAlerts } from './journalSaveAlerts';
 import { useJournalEditor } from './useJournalEditor';
 import {
   initialEdit,
@@ -20,8 +20,13 @@ import { useJournalEntry } from './useJournalEntry';
 const emptyEntries: Entry[] = [];
 
 export function useJournal(openDate?: string) {
-  const { loadEntriesInRange, loadEntryPhotos, saveEntry, deleteEntry } =
-    useJournalEntry();
+  const {
+    loadEntriesInRange,
+    loadEntryPhotos,
+    loadVersion,
+    saveEntry,
+    deleteEntry,
+  } = useJournalEntry();
 
   const [state, editor] = useJournalEditor<EditorState>({
     date: '',
@@ -150,7 +155,10 @@ export function useJournal(openDate?: string) {
   function applySavedEntry(entry: Entry) {
     writeVersion.current += 1;
     setEntries((rows) =>
-      rows.map((row) => (row.date === entry.date ? entry : row)),
+      withEditingEntry(
+        rows.filter((row) => row.date !== entry.date),
+        entry,
+      ),
     );
   }
 
@@ -165,6 +173,11 @@ export function useJournal(openDate?: string) {
       const result = await saveJournalEdit({
         date: entry.date,
         saveEntry,
+        conflict: {
+          loadVersion,
+          confirm: confirmJournalConflict,
+          read: editor.read,
+        },
         content,
       });
       const updated = showSaveAlerts(result, {
@@ -186,7 +199,11 @@ export function useJournal(openDate?: string) {
     }
   }
 
-  async function create(date: string, content: JournalEdit) {
+  async function create(
+    date: string,
+    content: JournalEdit,
+    read: () => EditorState,
+  ) {
     if (
       working.current ||
       loadedMonthKey !== monthKey ||
@@ -203,6 +220,7 @@ export function useJournal(openDate?: string) {
         date,
         saveEntry,
         content,
+        conflict: { loadVersion, confirm: confirmJournalConflict, read },
       });
       const created = showSaveAlerts(result, {
         failure: '일기를 저장하지 못했어요. 다시 시도해 주세요.',
@@ -212,17 +230,11 @@ export function useJournal(openDate?: string) {
             : undefined,
       });
       if (!created) return undefined;
-      writeVersion.current += 1;
-      setEntries((rows) => {
-        const next = rows.filter((row) => row.date !== date);
-        const index = next.findIndex((row) => row.date < date);
-        next.splice(index === -1 ? next.length : index, 0, {
-          date,
-          body: created.body,
-          ...photoSummary(created.photos),
-          updatedAt: created.updatedAt,
-        });
-        return next;
+      applySavedEntry({
+        date,
+        body: created.body,
+        ...photoSummary(created.photos),
+        updatedAt: created.updatedAt,
       });
       return created.updatedAt;
     } catch {

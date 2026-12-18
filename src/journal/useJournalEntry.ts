@@ -87,6 +87,10 @@ export function useJournalEntry() {
           },
         });
       },
+      async loadVersion(date: string) {
+        const row = await fetchJournalEntry(userId, date);
+        return row?.updatedAt ?? null;
+      },
       async saveEntry(
         date: string,
         body: string,
