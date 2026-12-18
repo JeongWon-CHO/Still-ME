@@ -48,7 +48,6 @@ export default function Journal() {
     cancelDelete,
     confirmDelete,
   } = useJournal(newEntryDate ?? openEntryDate);
-  const openEntry = entries.find((entry) => entry.date === openEntryDate);
   const hasWritableDates = dayKey(new Date(year, index, 1)) <= today;
   const todayDate = fromKey(today);
   const isCurrentMonth =
@@ -162,9 +161,10 @@ export default function Journal() {
         )}
       />
       {discardDialog}
-      {openEntry && (
+      {openEntryDate && (
         <JournalEntryModal
-          entry={openEntry}
+          key={openEntryDate}
+          date={openEntryDate}
           onSaved={applySavedEntry}
           onClose={() => setOpenEntryDate(undefined)}
         />

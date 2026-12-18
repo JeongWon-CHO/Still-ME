@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { dateLabel } from '../dates';
-import type { Entry } from '../store';
+import type { Entry, EntryWithPhotos } from '../store';
 import { Button, Page, styles, Text } from '../ui';
 import { EntryEditor } from './EntryEditor';
 import { photoSummary, type EntryPhoto } from './entryPhotos';
@@ -22,15 +22,15 @@ import { initialEdit, type EditorState } from './journalEditor';
 import { useJournalEntry } from './useJournalEntry';
 
 type Props = {
-  entry: Entry;
+  date: string;
   onClose: () => void;
   onSaved: (entry: Entry) => void;
 };
 
-export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
-  const { loadEntryPhotos, loadVersion, saveEntry } = useJournalEntry();
+export function JournalEntryModal({ date, onClose, onSaved }: Props) {
+  const { loadEntry, loadVersion, saveEntry } = useJournalEntry();
 
-  const [photos, setPhotos] = useState<EntryPhoto[]>();
+  const [entry, setEntry] = useState<EntryWithPhotos | null>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [viewing, setViewing] = useState<{
@@ -38,7 +38,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
     index: number;
   }>();
   const [{ content }, editor] = useJournalEditor<EditorState>({
-    date: entry.date,
+    date,
   });
   const discard = useJournalDiscard(editor.read);
   const [saving, setSaving] = useState(false);
@@ -46,9 +46,9 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
 
   useEffect(() => {
     let active = true;
-    loadEntryPhotos(entry.date).then(
+    loadEntry(date).then(
       (result) => {
-        if (active) setPhotos(result);
+        if (active) setEntry(result);
       },
       () => {
         if (active) setError(true);
@@ -57,13 +57,13 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
     return () => {
       active = false;
     };
-  }, [entry.date, retry, loadEntryPhotos]);
+  }, [date, retry, loadEntry]);
 
   function close() {
     if (writing.current) return;
     if (viewing) setViewing(undefined);
-    else if (content && photos)
-      discard.request({ ...entry, photos }, () => {
+    else if (content && entry)
+      discard.request(entry, () => {
         Keyboard.dismiss();
         editor.finish();
       });
@@ -77,7 +77,7 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
     try {
       const complete = editor.trackSave(content);
       const result = await saveJournalEdit({
-        date: entry.date,
+        date,
         saveEntry,
         conflict: {
           loadVersion,
@@ -91,8 +91,8 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
       });
       if (!updated) return;
       const { photos, ...saved } = updated;
-      setPhotos(photos);
-      onSaved({ ...entry, ...saved, ...photoSummary(photos) });
+      setEntry(updated);
+      onSaved({ ...saved, ...photoSummary(photos) });
       if (complete(updated.updatedAt) === 'unchanged') {
         editor.finish();
         Keyboard.dismiss();
@@ -129,51 +129,51 @@ export function JournalEntryModal({ entry, onClose, onSaved }: Props) {
                 <Button label="닫기" onPress={close} />
                 <Button
                   label="수정"
-                  disabled={!photos}
+                  disabled={!entry}
                   onPress={() => {
-                    if (!photos || writing.current) return;
+                    if (!entry || writing.current) return;
                     editor.set({
-                      date: entry.date,
-                      content: initialEdit({ ...entry, photos }),
+                      date,
+                      content: initialEdit(entry),
                     });
                   }}
                 />
               </View>
             )}
             <Text accessibilityRole="header" style={styles.heading}>
-              {dateLabel(entry.date)}
+              {dateLabel(date)}
             </Text>
             {content ? (
               <EntryEditor
                 body={content.body}
                 photos={content.photos}
                 busy={saving}
-                onChange={(body) => editor.change(entry.date, { body })}
-                onChangePhotos={(photos) =>
-                  editor.change(entry.date, { photos })
-                }
+                onChange={(body) => editor.change(date, { body })}
+                onChangePhotos={(photos) => editor.change(date, { photos })}
                 onCancel={close}
                 onSave={save}
               />
+            ) : error ? (
+              <Button
+                label="일기 다시 불러오기"
+                onPress={() => {
+                  setError(false);
+                  setRetry((count) => count + 1);
+                }}
+              />
+            ) : entry === undefined ? (
+              <Text style={styles.muted}>일기를 불러오는 중이에요.</Text>
+            ) : entry === null ? (
+              <Text style={styles.muted}>저장된 일기가 삭제됐어요.</Text>
             ) : (
               <>
-                {error ? (
-                  <Button
-                    label="사진 다시 불러오기"
-                    onPress={() => {
-                      setError(false);
-                      setRetry((count) => count + 1);
-                    }}
-                  />
-                ) : !photos ? (
-                  <JournalPhotoPeek preview={entry} />
-                ) : (
-                  <JournalPhotoPeek
-                    preview={entry}
-                    photos={photos}
-                    onOpen={(index) => setViewing({ photos, index })}
-                  />
-                )}
+                <JournalPhotoPeek
+                  preview={entry}
+                  photos={entry.photos}
+                  onOpen={(index) =>
+                    setViewing({ photos: entry.photos, index })
+                  }
+                />
                 <Text style={styles.body}>{entry.body}</Text>
               </>
             )}

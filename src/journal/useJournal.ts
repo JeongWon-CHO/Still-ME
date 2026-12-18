@@ -20,13 +20,8 @@ import { useJournalEntry } from './useJournalEntry';
 const emptyEntries: Entry[] = [];
 
 export function useJournal(openDate?: string) {
-  const {
-    loadEntriesInRange,
-    loadEntryPhotos,
-    loadVersion,
-    saveEntry,
-    deleteEntry,
-  } = useJournalEntry();
+  const { loadEntriesInRange, loadEntry, loadVersion, saveEntry, deleteEntry } =
+    useJournalEntry();
 
   const [state, editor] = useJournalEditor<EditorState>({
     date: '',
@@ -112,15 +107,19 @@ export function useJournal(openDate?: string) {
       working.current = true;
       setBusy(true);
       try {
-        const photos = await loadEntryPhotos(entry.date);
-        const source = { ...entry, photos };
+        const source = await loadEntry(entry.date);
+        if (!source) {
+          Alert.alert('저장된 일기가 삭제됐어요.');
+          setReload((value) => value + 1);
+          return;
+        }
         setOriginal(source);
         editor.set({
           date: entry.date,
           content: initialEdit(source),
         });
       } catch {
-        Alert.alert('첨부 사진을 불러오지 못했어요. 다시 시도해 주세요.');
+        Alert.alert('일기를 불러오지 못했어요. 다시 시도해 주세요.');
       } finally {
         working.current = false;
         setBusy(false);

@@ -49,9 +49,6 @@ export function useJournalEntry() {
     };
     return {
       loadEntry,
-      async loadEntryPhotos(date: string) {
-        return (await loadEntry(date))?.photos ?? [];
-      },
       loadEntriesInRange(start: string, end: string) {
         return client.fetchQuery({
           ...queryOptions,

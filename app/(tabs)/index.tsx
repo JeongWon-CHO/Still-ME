@@ -15,7 +15,7 @@ import { Button, Page, styles, Text } from '../../src/ui';
 
 export default function Today() {
   const today = useToday();
-  const [selectedEntry, setSelectedEntry] = useState<Entry>();
+  const [openEntryDate, setOpenEntryDate] = useState<string>();
   const [viewing, setViewing] = useState<{
     photos: EntryPhoto[];
     index: number;
@@ -53,7 +53,7 @@ export default function Today() {
       )}
       {today.status === 'error' && (
         <View style={styles.card}>
-          <Text style={styles.body}>일기 저장소를 열지 못했어요.</Text>
+          <Text style={styles.body}>일기를 불러오지 못했어요.</Text>
           <Button label="다시 시도" onPress={today.retryToday} />
         </View>
       )}
@@ -108,7 +108,7 @@ export default function Today() {
             limit={today.limit}
             onRetry={today.retryPast}
             onLoadMore={today.loadMore}
-            onOpenEntry={setSelectedEntry}
+            onOpenEntry={(entry) => setOpenEntryDate(entry.date)}
           />
         </>
       )}
@@ -138,14 +138,12 @@ export default function Today() {
           />
         </Dialog>
       )}
-      {selectedEntry && (
+      {openEntryDate && (
         <JournalEntryModal
-          entry={selectedEntry}
-          onSaved={(entry) => {
-            setSelectedEntry(entry);
-            today.applySavedPastEntry(entry);
-          }}
-          onClose={() => setSelectedEntry(undefined)}
+          key={openEntryDate}
+          date={openEntryDate}
+          onSaved={today.applySavedPastEntry}
+          onClose={() => setOpenEntryDate(undefined)}
         />
       )}
       {viewing && (

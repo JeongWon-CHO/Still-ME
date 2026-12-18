@@ -68,7 +68,7 @@ export function useToday() {
       try {
         const db = await getDatabase();
         const [entry, preference] = await Promise.all([
-          loadEntry(key).catch(() => undefined),
+          loadEntry(key),
           db.getFirstAsync<{ value: Cycle }>(
             "SELECT value FROM settings WHERE key = 'cycle'",
           ),
@@ -80,17 +80,10 @@ export function useToday() {
             if (current.date !== key) return current;
             return {
               ...current,
-              entry: entry === undefined ? current.entry : entry,
+              entry,
             };
           }
-          return {
-            date: key,
-            entry: entry ?? null,
-            message:
-              entry === undefined
-                ? '일기를 불러오지 못했어요. 저장하기 전에는 앱을 종료하지 마세요.'
-                : undefined,
-          };
+          return { date: key, entry };
         });
         setPastStatus('loading');
         setHistoryVersion((version) => version + 1);
@@ -98,7 +91,18 @@ export function useToday() {
           setCycle(preference.value);
         setStatus('ready');
       } catch {
-        if (active) setStatus('error');
+        if (!active || version !== writeVersion.current) return;
+        const current = editor.read();
+        if (current.date === key && current.content) {
+          setJournal({
+            ...current,
+            message:
+              '일기를 다시 불러오지 못했어요. 작성 중인 내용은 아직 저장되지 않았어요.',
+          });
+          setStatus('ready');
+        } else {
+          setStatus('error');
+        }
       }
     }
     void load();
