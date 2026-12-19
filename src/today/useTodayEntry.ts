@@ -44,6 +44,7 @@ export function useTodayEntry(
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const writeVersion = useRef(0);
+  const conflictDate = useRef<string | null>(null);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -58,7 +59,9 @@ export function useTodayEntry(
         before.date === key && version !== writeVersion.current;
       if (before.date !== key) setStatus('loading');
       try {
-        const entry = await loadEntry(key);
+        const fresh = conflictDate.current === key;
+        conflictDate.current = null;
+        const entry = await loadEntry(key, { fresh });
         if (!active) return;
         setJournal((current) => {
           if (superseded()) return current;
@@ -176,6 +179,7 @@ export function useTodayEntry(
       const result = await deleteEntry(target);
       if (result === 'conflict') {
         if (editor.read().date !== date) return 'stale';
+        conflictDate.current = date;
         retryToday();
       } else {
         if (editor.read().date === date) {

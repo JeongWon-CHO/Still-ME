@@ -51,7 +51,7 @@ export function usePastEntries(
   }, [targetDate, isFocused]);
 
   useEffect(() => {
-    if (!date) return;
+    if (date !== targetDate) return;
     let active = true;
     loadPastEntries(date, cycle, limit + 1).then(
       (rows) => {
@@ -67,7 +67,7 @@ export function usePastEntries(
     return () => {
       active = false;
     };
-  }, [date, cycle, limit, historyVersion, loadPastEntries]);
+  }, [date, targetDate, cycle, limit, historyVersion, loadPastEntries]);
 
   async function selectCycle(value: Cycle) {
     if (value === cycle && limit === PAGE_SIZE) return;
@@ -101,12 +101,14 @@ export function usePastEntries(
     setHistoryVersion((version) => version + 1);
   }
 
+  // Settings and rows may both finish after the detail has changed days.
+  const status: LoadStatus = date === targetDate ? pastStatus : 'loading';
   return {
     cycle,
     selectCycle,
-    pastStatus,
+    pastStatus: status,
     retryPast,
-    past,
+    past: status === 'ready' ? past : [],
     applySavedPastEntry,
     limit,
     loadMore,

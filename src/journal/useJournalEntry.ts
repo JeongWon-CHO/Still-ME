@@ -31,37 +31,48 @@ export function useJournalEntry() {
   return useMemo(() => {
     const key = ['journal-entry', userId];
     const queryOptions = { networkMode: 'always', retry: false } as const;
-    const loadEntry = (date: string) => {
+    const loadEntry = (
+      date: string,
+      { fresh = false } = {},
+    ): Promise<EntryWithPhotos | null> => {
       const queryKey = [...key, date];
-      return client
-        .fetchQuery({
-          ...queryOptions,
-          queryKey,
-          queryFn: async ({ signal }) => {
-            const row = await fetchJournalEntry(userId, date, signal);
-            if (!row) return null;
-            return {
-              date,
-              body: row.body,
-              updatedAt: row.updatedAt,
-              photos: await Promise.all(
-                row.photos.map((photo) =>
-                  downloadJournalPhoto(userId, date, photo, signal),
-                ),
+      // A conflict proves that a read started before the write is unreliable.
+      if (fresh) client.removeQueries({ queryKey, exact: true });
+      const request = client.fetchQuery({
+        ...queryOptions,
+        queryKey,
+        queryFn: async ({ signal }) => {
+          const row = await fetchJournalEntry(userId, date, signal);
+          if (!row) return null;
+          return {
+            date,
+            body: row.body,
+            updatedAt: row.updatedAt,
+            photos: await Promise.all(
+              row.photos.map((photo) =>
+                downloadJournalPhoto(userId, date, photo, signal),
               ),
-            };
-          },
-        })
-        .catch((error: unknown) => {
-          // Readers sharing a cancelled pre-write request receive the committed row.
-          if (isCancelledError(error)) {
-            const committed = client.getQueryData<EntryWithPhotos | null>(
-              queryKey,
-            );
-            if (committed !== undefined) return committed;
-          }
-          throw error;
+            ),
+          };
+        },
+      });
+      const cache = client.getQueryCache();
+      const original = cache.find({ queryKey, exact: true });
+      return request.catch((error: unknown) => {
+        // A shared reader follows the replacement read or the committed write.
+        // Never restart a query that was simply cancelled (e.g. on sign-out).
+        if (!isCancelledError(error)) throw error;
+        const replacement = cache.find<EntryWithPhotos | null>({
+          queryKey,
+          exact: true,
         });
+        if (!replacement || replacement === original) throw error;
+        const { fetchStatus, data, status, error: failure } = replacement.state;
+        if (fetchStatus === 'fetching') return loadEntry(date);
+        if (status === 'error') throw failure;
+        if (data !== undefined) return data;
+        throw error;
+      });
     };
     return {
       loadEntry,

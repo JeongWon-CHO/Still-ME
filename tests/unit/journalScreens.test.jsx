@@ -634,3 +634,102 @@ test('the today screen does not alert about a previous day deletion conflict', a
   await act(async () => deletion.resolve('conflict'));
   expect(Alert.alert).not.toHaveBeenCalled();
 });
+
+test('midnight hides old history through delayed settings, late rows and retry', async () => {
+  const old = { ...first, date: '2026-12-11' };
+  const next = { ...second, date: '2026-12-12' };
+  api.loadPastEntries.mockResolvedValueOnce([old]);
+  await render(Today);
+  expect(today.past).toEqual([old]);
+  const settings = Promise.withResolvers();
+  const rows = Promise.withResolvers();
+  api.readCycle.mockReturnValueOnce(settings.promise);
+  api.loadPastEntries.mockReturnValueOnce(rows.promise);
+  await rollOver();
+  expect(today.date).toBe(tomorrow);
+  expect(today.pastStatus).toBe('loading');
+  expect(today.past).toEqual([]);
+  await act(async () => settings.resolve(null));
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(tomorrow, 'week', 21);
+  expect(today.past).toEqual([]);
+  await act(async () => rows.reject(Error('offline')));
+  expect(today.pastStatus).toBe('error');
+  expect(today.past).toEqual([]);
+  api.loadPastEntries.mockResolvedValueOnce([next]);
+  await act(async () => today.retryPast());
+  expect(today.past).toEqual([next]);
+});
+
+test.each(['updated', 'deleted', 'offline'])(
+  'delete conflict replaces the shared pre-conflict read (%s)',
+  async (outcome) => {
+    let other;
+    function OtherScreen() {
+      other = api.useJournalEntry();
+      return null;
+    }
+    const { client, Connected } = await connectedToday(OtherScreen);
+    const old = { ...first, photos: [] };
+    const latest = outcome === 'deleted' ? null : { ...second, photos: [] };
+    const stale = Promise.withResolvers();
+    const fresh = Promise.withResolvers();
+    api.fetchEntry
+      .mockResolvedValueOnce(old)
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise)
+      .mockResolvedValue(latest);
+    api.deleteEntry.mockResolvedValueOnce('conflict');
+    await render(Connected);
+    await render(Connected, false);
+    await render(Connected);
+    const shared = other.loadEntry(date).catch((error) => error);
+    expect(api.fetchEntry).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await today.remove(old);
+    });
+    expect(api.fetchEntry).toHaveBeenCalledTimes(3);
+    expect(today.status).toBe('loading');
+    if (outcome === 'offline') {
+      await act(async () => fresh.reject(Error('offline')));
+      expect(today.status).toBe('error');
+      expect(await shared).toMatchObject({ message: 'offline' });
+      await act(async () => today.retryToday());
+    } else {
+      await act(async () => fresh.resolve(latest));
+      expect(await shared).toEqual(latest);
+    }
+    await act(async () => stale.resolve(old));
+    expect(today.status).toBe('ready');
+    expect(today.entry).toEqual(latest);
+    client.clear();
+  },
+);
+
+test('late rows for yesterday cannot leak while settings for today are pending', async () => {
+  const previous = Promise.withResolvers();
+  const settings = Promise.withResolvers();
+  api.loadPastEntries.mockReturnValueOnce(previous.promise);
+  await render(Today);
+  api.readCycle.mockReturnValueOnce(settings.promise);
+  await rollOver();
+  await act(async () => previous.resolve([{ ...first, date: '2026-12-11' }]));
+  expect(today.pastStatus).toBe('loading');
+  expect(today.past).toEqual([]);
+  await act(async () => today.selectCycle('month'));
+  expect(api.loadPastEntries).toHaveBeenCalledTimes(1);
+  await act(async () => settings.resolve({ value: 'week' }));
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(tomorrow, 'month', 21);
+  expect(today.pastStatus).toBe('ready');
+});
+
+test('clearing the query client does not restart an abandoned detail read', async () => {
+  const { client, Connected } = await connectedToday();
+  const pending = Promise.withResolvers();
+  api.fetchEntry.mockReturnValueOnce(pending.promise);
+  await render(Connected);
+  await render(Connected, false);
+  await act(async () => client.clear());
+  await act(async () => pending.resolve(null));
+  expect(api.fetchEntry).toHaveBeenCalledTimes(1);
+  expect(client.getQueryCache().getAll()).toHaveLength(0);
+});
