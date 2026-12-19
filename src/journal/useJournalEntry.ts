@@ -49,6 +49,9 @@ export function useJournalEntry() {
     };
     return {
       loadEntry,
+      clearEntry(date: string) {
+        client.removeQueries({ queryKey: [...key, date], exact: true });
+      },
       loadEntriesInRange(start: string, end: string) {
         return client.fetchQuery({
           ...queryOptions,

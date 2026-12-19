@@ -25,6 +25,7 @@ export function useTodayEntry(
   {
     loadEntry,
     loadVersion,
+    clearEntry,
     saveEntry,
     deleteEntry,
   }: ReturnType<typeof useJournalEntry>,
@@ -159,6 +160,7 @@ export function useTodayEntry(
       }
       const savedEntry = result.entry;
       writeVersion.current += 1;
+      clearEntry(date);
       const outcome = complete(savedEntry.updatedAt);
       if (outcome === 'unchanged') {
         setJournal({ date, entry: savedEntry });
@@ -186,12 +188,13 @@ export function useTodayEntry(
     try {
       const result = await deleteEntry(target);
       if (result === 'conflict') {
-        retryToday();
-      } else if (editor.read().date === date) {
-        writeVersion.current += 1;
-        setJournal((current) =>
-          current.date === date ? { date, entry: null } : current,
-        );
+        if (editor.read().date === date) retryToday();
+      } else {
+        if (editor.read().date === date) {
+          writeVersion.current += 1;
+          setJournal({ date, entry: null });
+        }
+        clearEntry(date);
       }
       return result;
     } catch {

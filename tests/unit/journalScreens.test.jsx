@@ -10,6 +10,8 @@ import { useToday } from '../../src/today/useToday';
 const api = vi.hoisted(() => ({
   useJournalEntry: vi.fn(),
   fetchRange: vi.fn(),
+  fetchEntry: vi.fn(),
+  clearEntry: vi.fn(),
   clearPastEntries: vi.fn(),
   loadEntry: vi.fn(),
   deleteEntry: vi.fn(),
@@ -485,28 +487,23 @@ test('a cycle selection during refocus wins over the pending preference', async 
 
 vi.mock('../../src/auth/AccountScope', () => ({ useAccountId: () => 'user' }));
 vi.mock('../../src/journal/accountJournalWrites', () => ({
-  saveAccountJournal: vi.fn(),
-  deleteAccountJournal: vi.fn(),
+  saveAccountJournal: api.saveEntry,
+  deleteAccountJournal: api.deleteEntry,
 }));
 vi.mock('../../src/journal/journalPhotoStorage', () => ({
   downloadJournalPhoto: vi.fn(),
 }));
 vi.mock('../../src/journal/journalApi', () => ({
   fetchJournalRange: api.fetchRange,
-  fetchJournalEntry: async () => null,
+  fetchJournalEntry: api.fetchEntry,
 }));
 
-test('a modal save cannot reuse an in-flight QueryClient history read', async () => {
+async function connectedToday() {
   const real = await vi.importActual('../../src/journal/useJournalEntry');
   api.useJournalEntry.mockImplementation(real.useJournalEntry);
   const client = new QueryClient();
-  const old = { ...first, date: '2026-12-11' };
-  const saved = { ...old, body: 'edited' };
-  const pending = Promise.withResolvers();
-  api.fetchRange
-    .mockResolvedValueOnce([old])
-    .mockReturnValueOnce(pending.promise)
-    .mockResolvedValue([saved]);
+  api.fetchRange.mockResolvedValue([]);
+  api.fetchEntry.mockResolvedValue(null);
   function Connected() {
     return (
       <QueryClientProvider client={client}>
@@ -514,6 +511,18 @@ test('a modal save cannot reuse an in-flight QueryClient history read', async ()
       </QueryClientProvider>
     );
   }
+  return { client, Connected };
+}
+
+test('a modal save cannot reuse an in-flight QueryClient history read', async () => {
+  const { client, Connected } = await connectedToday();
+  const old = { ...first, date: '2026-12-11' };
+  const saved = { ...old, body: 'edited' };
+  const pending = Promise.withResolvers();
+  api.fetchRange
+    .mockResolvedValueOnce([old])
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue([saved]);
   await render(Connected);
   expect(today.past).toEqual([old]);
   await act(async () => today.retryPast());
@@ -522,4 +531,56 @@ test('a modal save cannot reuse an in-flight QueryClient history read', async ()
   expect(today.past).toEqual([saved]);
   expect(api.fetchRange).toHaveBeenCalledTimes(3);
   client.clear();
+});
+
+test.each(['save', 'delete'])(
+  'refocus after %s cannot join a pre-write detail request',
+  async (action) => {
+    const { client, Connected } = await connectedToday();
+    const old = { ...first, photos: [] };
+    const latest =
+      action === 'save' ? { ...old, updatedAt: 'v3', body: 'saved' } : null;
+    const pending = Promise.withResolvers();
+    api.fetchEntry
+      .mockResolvedValueOnce(old)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(latest);
+    await render(Connected);
+    await render(Connected, false);
+    await render(Connected);
+    expect(api.fetchEntry).toHaveBeenCalledTimes(2);
+    if (action === 'save') {
+      await act(async () => today.edit());
+      await act(async () => today.changeBody('saved'));
+      await act(async () => today.save());
+    } else {
+      api.deleteEntry.mockResolvedValue('deleted');
+      await act(async () => {
+        await today.remove(old);
+      });
+    }
+    expect(today.status).toBe('ready');
+    expect(today.entry).toEqual(latest);
+    await render(Connected, false);
+    await render(Connected);
+    await act(async () => pending.resolve(old));
+    expect(today.entry).toEqual(latest);
+    expect(api.fetchEntry).toHaveBeenCalledTimes(3);
+    client.clear();
+  },
+);
+
+test('a late deletion conflict from yesterday leaves the loaded day alone', async () => {
+  await render(Today);
+  const deletion = Promise.withResolvers();
+  api.deleteEntry.mockReturnValueOnce(deletion.promise);
+  await act(async () => {
+    void today.remove(first);
+  });
+  await rollOver();
+  expect(today.date).toBe(tomorrow);
+  api.loadEntry.mockRejectedValueOnce(Error('offline'));
+  await act(async () => deletion.resolve('conflict'));
+  expect(today.status).toBe('ready');
+  expect(api.loadEntry).toHaveBeenCalledTimes(2);
 });
