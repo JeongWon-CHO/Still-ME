@@ -1,7 +1,6 @@
 import { confirmJournalConflict } from '../journal/journalSaveAlerts';
 import { useJournalDiscard } from '../journal/useJournalDiscard';
 import { useEffect, useRef, useState } from 'react';
-import type { Cycle } from '../dates';
 import { emptyPhotos, type EntryPhoto } from '../journal/entryPhotos';
 import { type Entry, type EntryWithPhotos } from '../store';
 import {
@@ -29,8 +28,7 @@ export function useTodayEntry(
     saveEntry,
     deleteEntry,
   }: ReturnType<typeof useJournalEntry>,
-  readPreference: () => Promise<Cycle | undefined>,
-  onLoaded: (date: string, preference?: Cycle) => void,
+  prepareRefresh: () => Promise<(date: string) => void>,
 ) {
   const [journal, editor] = useJournalEditor<TodayJournal>({
     date: today,
@@ -55,14 +53,18 @@ export function useTodayEntry(
       const key = targetDate;
       const before = editor.read();
       const version = writeVersion.current;
+      // A write on yesterday's entry cannot invalidate the new day's read.
+      const superseded = () =>
+        before.date === key && version !== writeVersion.current;
+      if (before.date !== key) setStatus('loading');
       try {
-        const [entry, preference] = await Promise.all([
+        const [entry, refreshHistory] = await Promise.all([
           loadEntry(key),
-          readPreference(),
+          prepareRefresh(),
         ]);
         if (!active) return;
         setJournal((current) => {
-          if (version !== writeVersion.current) return current;
+          if (superseded()) return current;
           if (keepLocalEdit(before, current)) {
             if (current.date !== key) return current;
             return {
@@ -72,10 +74,10 @@ export function useTodayEntry(
           }
           return { date: key, entry };
         });
-        onLoaded(editor.read().date, preference);
+        refreshHistory(editor.read().date);
         setStatus('ready');
       } catch {
-        if (!active || version !== writeVersion.current) return;
+        if (!active || superseded()) return;
         const current = editor.read();
         if (current.date === key && current.content) {
           setJournal({
@@ -100,8 +102,7 @@ export function useTodayEntry(
     loadEntry,
     setJournal,
     editor,
-    readPreference,
-    onLoaded,
+    prepareRefresh,
   ]);
 
   function edit() {
@@ -128,6 +129,7 @@ export function useTodayEntry(
         date,
         saveEntry,
         conflict: {
+          confirmNewEntryConflict: true,
           loadVersion,
           confirm: confirmJournalConflict,
           read: editor.read,
@@ -185,7 +187,7 @@ export function useTodayEntry(
       const result = await deleteEntry(target);
       if (result === 'conflict') {
         retryToday();
-      } else {
+      } else if (editor.read().date === date) {
         writeVersion.current += 1;
         setJournal((current) =>
           current.date === date ? { date, entry: null } : current,

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React, { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -7,6 +8,9 @@ import Journal from '../../app/(tabs)/journal';
 import { useToday } from '../../src/today/useToday';
 
 const api = vi.hoisted(() => ({
+  useJournalEntry: vi.fn(),
+  fetchRange: vi.fn(),
+  clearPastEntries: vi.fn(),
   loadEntry: vi.fn(),
   deleteEntry: vi.fn(),
   setSetting: vi.fn(),
@@ -23,7 +27,7 @@ vi.mock('expo-router', () => ({
     useEffect(() => (focused ? callback() : undefined), [callback, focused]),
 }));
 vi.mock('../../src/journal/useJournalEntry', () => ({
-  useJournalEntry: () => api,
+  useJournalEntry: api.useJournalEntry,
 }));
 vi.mock('../../src/store', () => ({
   setSetting: api.setSetting,
@@ -96,6 +100,7 @@ beforeEach(() => {
   container = document.createElement('div');
   root = createRoot(container);
   vi.resetAllMocks();
+  api.useJournalEntry.mockReturnValue(api);
   api.loadEntriesInRange.mockResolvedValue([first]);
   api.loadEntry.mockResolvedValue(first);
   api.loadPastEntries.mockResolvedValue([]);
@@ -412,4 +417,109 @@ test('history starts with the saved cycle and restores it on refocus', async () 
   await act(async () => pending.resolve(second));
   expect(today.cycle).toBe('month');
   expect(api.loadPastEntries).toHaveBeenLastCalledWith(date, 'month', 21);
+});
+
+test.each(['success', 'failure'])(
+  'yesterday deletion cannot mask tomorrow read %s',
+  async (outcome) => {
+    await render(Today);
+    const deletion = Promise.withResolvers();
+    const next = Promise.withResolvers();
+    api.deleteEntry.mockReturnValueOnce(deletion.promise);
+    await act(async () => {
+      void today.remove(first);
+    });
+    api.loadEntry.mockReturnValueOnce(next.promise);
+    await rollOver();
+    await act(async () => deletion.resolve('deleted'));
+    if (outcome === 'failure') {
+      await act(async () => next.reject(Error('offline')));
+      expect(today.status).toBe('error');
+      await act(async () => today.retryToday());
+    } else {
+      await act(async () => next.resolve(null));
+    }
+    expect(today.date).toBe(tomorrow);
+    expect(today.status).toBe('ready');
+    expect(api.loadPastEntries).toHaveBeenLastCalledWith(tomorrow, 'week', 21);
+  },
+);
+
+test('new input requires consent before replacing a row created elsewhere', async () => {
+  api.loadEntry.mockResolvedValueOnce(null);
+  await render(Today);
+  await act(async () => today.changeBody('local'));
+  const pending = await refreshToday();
+  await act(async () => pending.resolve(second));
+  api.saveEntry.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+  api.loadVersion.mockResolvedValue('v2');
+  await act(async () => {
+    void today.save();
+  });
+  expect(api.saveEntry).toHaveBeenCalledTimes(1);
+  expect(api.saveEntry.mock.lastCall[2].onlyIfMissing).toBe(true);
+  await act(async () => Alert.alert.mock.lastCall[2][0].onPress());
+  expect(today.body).toBe('local');
+  await act(async () => {
+    void today.save();
+  });
+  expect(api.saveEntry.mock.lastCall[2].onlyIfMissing).toBe(true);
+  await act(async () => Alert.alert.mock.lastCall[2][1].onPress());
+  expect(api.saveEntry).toHaveBeenLastCalledWith(date, 'local', {
+    onlyIfMissing: false,
+    originalVersion: 'v2',
+    photos: [],
+  });
+  expect(today.entry.updatedAt).toBe('v3');
+});
+
+test('a cycle selection during refocus wins over the pending preference', async () => {
+  await render(Today);
+  api.readCycle.mockResolvedValueOnce({ value: 'week' });
+  const pending = await refreshToday();
+  await act(async () => today.selectCycle('year'));
+  await act(async () => pending.resolve(second));
+  expect(today.cycle).toBe('year');
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(date, 'year', 21);
+});
+
+vi.mock('../../src/auth/AccountScope', () => ({ useAccountId: () => 'user' }));
+vi.mock('../../src/journal/accountJournalWrites', () => ({
+  saveAccountJournal: vi.fn(),
+  deleteAccountJournal: vi.fn(),
+}));
+vi.mock('../../src/journal/journalPhotoStorage', () => ({
+  downloadJournalPhoto: vi.fn(),
+}));
+vi.mock('../../src/journal/journalApi', () => ({
+  fetchJournalRange: api.fetchRange,
+  fetchJournalEntry: async () => null,
+}));
+
+test('a modal save cannot reuse an in-flight QueryClient history read', async () => {
+  const real = await vi.importActual('../../src/journal/useJournalEntry');
+  api.useJournalEntry.mockImplementation(real.useJournalEntry);
+  const client = new QueryClient();
+  const old = { ...first, date: '2026-12-11' };
+  const saved = { ...old, body: 'edited' };
+  const pending = Promise.withResolvers();
+  api.fetchRange
+    .mockResolvedValueOnce([old])
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue([saved]);
+  function Connected() {
+    return (
+      <QueryClientProvider client={client}>
+        <Today />
+      </QueryClientProvider>
+    );
+  }
+  await render(Connected);
+  expect(today.past).toEqual([old]);
+  await act(async () => today.retryPast());
+  await act(async () => today.applySavedPastEntry(saved));
+  await act(async () => pending.resolve([old]));
+  expect(today.past).toEqual([saved]);
+  expect(api.fetchRange).toHaveBeenCalledTimes(3);
+  client.clear();
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { Cycle } from '../dates';
 import type { useJournalEntry } from '../journal/useJournalEntry';
@@ -8,7 +8,7 @@ import type { LoadStatus } from './useToday';
 export const cycles = { week: '주', month: '월', year: '연' };
 const PAGE_SIZE = 20;
 
-export async function readCycle() {
+async function readCycle() {
   const db = await getDatabase();
   const preference = await db.getFirstAsync<{ value: Cycle }>(
     "SELECT value FROM settings WHERE key = 'cycle'",
@@ -18,9 +18,10 @@ export async function readCycle() {
     : undefined;
 }
 
-export function usePastEntries(
-  loadPastEntries: ReturnType<typeof useJournalEntry>['loadPastEntries'],
-) {
+export function usePastEntries({
+  loadPastEntries,
+  clearPastEntries,
+}: ReturnType<typeof useJournalEntry>) {
   const [date, setDate] = useState<string>();
   const [past, setPast] = useState<Entry[]>([]);
   const [pastStatus, setPastStatus] = useState<LoadStatus>('loading');
@@ -28,11 +29,17 @@ export function usePastEntries(
   const [cycle, setCycle] = useState<Cycle>('week');
   const [limit, setLimit] = useState(PAGE_SIZE);
 
-  const refresh = useCallback((date: string, preference?: Cycle) => {
-    setDate(date);
-    if (preference) setCycle(preference);
-    setPastStatus('loading');
-    setHistoryVersion((version) => version + 1);
+  const selectionVersion = useRef(0);
+  const prepareRefresh = useCallback(async () => {
+    const version = selectionVersion.current;
+    const preference = await readCycle();
+    return (date: string) => {
+      setDate(date);
+      if (preference && version === selectionVersion.current)
+        setCycle(preference);
+      setPastStatus('loading');
+      setHistoryVersion((version) => version + 1);
+    };
   }, []);
 
   useEffect(() => {
@@ -59,6 +66,7 @@ export function usePastEntries(
     setPastStatus('loading');
     setLimit(PAGE_SIZE);
     if (value === cycle) return;
+    selectionVersion.current++;
     setCycle(value);
     try {
       await setSetting('cycle', value);
@@ -78,6 +86,7 @@ export function usePastEntries(
   }
 
   function applySavedPastEntry(entry: Entry) {
+    clearPastEntries();
     setPast((rows) =>
       rows.map((row) => (row.date === entry.date ? entry : row)),
     );
@@ -85,7 +94,7 @@ export function usePastEntries(
   }
 
   return {
-    refresh,
+    prepareRefresh,
     cycle,
     selectCycle,
     pastStatus,

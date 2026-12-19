@@ -57,6 +57,10 @@ export function useJournalEntry() {
             fetchJournalRange(userId, end, signal, start),
         });
       },
+      clearPastEntries() {
+        // A post-save fetch must not join a read started before the write.
+        client.removeQueries({ queryKey: [...key, 'past'] });
+      },
       loadPastEntries(date: string, cycle: Cycle, limit: number) {
         const match = {
           week: (value: string) =>
