@@ -12,6 +12,7 @@ type SaveInput = {
   content: JournalEdit;
   saveEntry: Journal['saveEntry'];
   conflict?: {
+    confirmNewEntryConflict?: boolean;
     loadVersion: Journal['loadVersion'];
     confirm: (version: string | null) => Promise<boolean>;
     read: () => EditorState;
@@ -47,7 +48,10 @@ export async function saveJournalEdit({
           status: 'success',
           entry: { date, body, photos: content.photos, updatedAt },
         };
-      if (!conflict || content.originalVersion === null)
+      if (
+        !conflict ||
+        (content.originalVersion === null && !conflict.confirmNewEntryConflict)
+      )
         return { status: 'conflict' };
 
       // Only retry against the version seen before confirmation. A later
