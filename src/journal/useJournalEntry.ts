@@ -93,7 +93,7 @@ export function useJournalEntry() {
         });
       },
       clearPastEntries() {
-        // A post-save fetch must not join a read started before the write.
+        // A new focus or modal save must not reuse an earlier history request.
         client.removeQueries({ queryKey: [...key, 'past'] });
       },
       loadPastEntries(

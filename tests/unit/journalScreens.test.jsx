@@ -785,3 +785,97 @@ test('refocus refreshes all visible pages and midnight drops the previous cursor
   expect(api.loadPastEntries).toHaveBeenLastCalledWith(tomorrow, 'week', 21);
   expect(today.past).toEqual([]);
 });
+
+test('a modal refresh owns the cursor until deleted rows have been removed', async () => {
+  const saved = { ...weeks[0], body: 'saved' };
+  const updated = [saved, ...weeks.slice(2, 22)];
+  const refresh = Promise.withResolvers();
+  api.loadPastEntries
+    .mockResolvedValueOnce(weeks.slice(0, 21))
+    .mockReturnValueOnce(refresh.promise)
+    .mockResolvedValueOnce(weeks.slice(21));
+  await render(Today);
+  const previousMore = today.loadMore;
+  await act(async () => today.applySavedPastEntry(saved));
+  expect(today.past[0]).toEqual(saved);
+  expect(today.past.length).toBeLessThanOrEqual(today.limit);
+  await act(async () => {
+    previousMore();
+    today.loadMore();
+  });
+  expect(api.loadPastEntries).toHaveBeenCalledTimes(2);
+  await act(async () => refresh.resolve(updated));
+  expect(today.past).toEqual(updated);
+  await act(async () => today.loadMore());
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(
+    date,
+    'week',
+    21,
+    weeks[20].date,
+  );
+  expect(today.past).toEqual([saved, ...weeks.slice(2)]);
+});
+
+test.each(['before', 'after'])(
+  'refocus replaces old QueryClient history resolving %s the new read',
+  async (order) => {
+    const { client, Connected } = await connectedToday();
+    const stale = Promise.withResolvers();
+    const fresh = Promise.withResolvers();
+    const updated = [{ ...weeks[1], body: 'another tab' }];
+    api.fetchPast
+      .mockReturnValueOnce(stale.promise)
+      .mockReturnValueOnce(fresh.promise);
+    await render(Connected);
+    await render(Connected, false);
+    await render(Connected);
+    expect(api.fetchPast).toHaveBeenCalledTimes(2);
+    if (order === 'before') {
+      await act(async () => stale.resolve(weeks));
+      expect(today.pastStatus).toBe('loading');
+    }
+    await act(async () => fresh.resolve(updated));
+    if (order === 'after') await act(async () => stale.resolve(weeks));
+    expect(today.past).toEqual(updated);
+    client.clear();
+  },
+);
+
+test('retry after a failed modal refresh rebuilds the visible range without a cursor', async () => {
+  const saved = { ...weeks[0], body: 'saved' };
+  const latest = [saved, ...weeks.slice(2, 42)];
+  api.loadPastEntries
+    .mockResolvedValueOnce(weeks.slice(0, 21))
+    .mockResolvedValueOnce(weeks.slice(20, 41))
+    .mockRejectedValueOnce(Error('offline'))
+    .mockResolvedValueOnce(latest);
+  await render(Today);
+  await act(async () => today.loadMore());
+  await act(async () => today.applySavedPastEntry(saved));
+  expect(today.pastStatus).toBe('error');
+  await act(async () => today.retryPast());
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(date, 'week', 41);
+  expect(today.past).toEqual(latest);
+});
+
+test('a pending preference on refocus cannot expose or advance the previous cursor', async () => {
+  const { client, Connected } = await connectedToday();
+  const settings = Promise.withResolvers();
+  api.fetchPast
+    .mockResolvedValueOnce(weeks.slice(0, 21))
+    .mockResolvedValueOnce([]);
+  await render(Connected);
+  const previousMore = today.loadMore;
+  await render(Connected, false);
+  api.readCycle.mockReturnValueOnce(settings.promise);
+  await render(Connected);
+  await act(async () => previousMore());
+  expect(today.pastStatus).toBe('loading');
+  expect(today.past).toEqual([]);
+  expect(api.fetchPast).toHaveBeenCalledTimes(1);
+  await act(async () => settings.resolve(null));
+  expect(today.pastStatus).toBe('ready');
+  expect(today.past).toEqual([]);
+  expect(api.fetchPast).toHaveBeenCalledTimes(2);
+  client.clear();
+});

@@ -35,6 +35,9 @@ export function usePastEntries(
   }>({ cycle: 'week', limit: PAGE_SIZE });
   const { date, cycle, limit } = page;
 
+  // Only the current request can publish rows or advance its cursor.
+  // Invalidate synchronously so queued presses cannot reuse an old page.
+  const activePage = useRef<typeof page | null>(null);
   const selectionVersion = useRef(0);
   useEffect(() => {
     if (!isFocused) return;
@@ -59,12 +62,15 @@ export function usePastEntries(
     void refresh();
     return () => {
       active = false;
+      activePage.current = null;
+      setPastStatus('loading');
+      clearPastEntries();
     };
-  }, [targetDate, isFocused]);
+  }, [targetDate, isFocused, clearPastEntries]);
 
   useEffect(() => {
     if (date !== targetDate) return;
-    let active = true;
+    activePage.current = page;
     const { prefix, limit } = page;
     const request = prefix
       ? loadPastEntries(
@@ -76,17 +82,17 @@ export function usePastEntries(
       : loadPastEntries(date, cycle, limit + 1);
     request.then(
       (rows) => {
-        if (active) {
+        if (activePage.current === page) {
           setPast(prefix ? [...prefix, ...rows] : rows);
           setPastStatus('ready');
         }
       },
       () => {
-        if (active) setPastStatus('error');
+        if (activePage.current === page) setPastStatus('error');
       },
     );
     return () => {
-      active = false;
+      activePage.current = null;
     };
   }, [date, targetDate, cycle, page, loadPastEntries]);
 
@@ -109,7 +115,13 @@ export function usePastEntries(
   }
 
   function loadMore() {
-    if (status !== 'ready' || past.length <= limit) return;
+    if (
+      activePage.current !== page ||
+      status !== 'ready' ||
+      past.length <= limit
+    )
+      return;
+    activePage.current = null;
     setPastStatus('loading');
     setPage({
       date,
@@ -120,9 +132,13 @@ export function usePastEntries(
   }
 
   function applySavedPastEntry(entry: Entry) {
+    activePage.current = null;
     clearPastEntries();
+    // Show the edit immediately, but withhold the lookahead until refreshed.
     setPast((rows) =>
-      rows.map((row) => (row.date === entry.date ? entry : row)),
+      rows
+        .slice(0, limit)
+        .map((row) => (row.date === entry.date ? entry : row)),
     );
     setPage((current) => ({ ...current, prefix: undefined }));
   }
