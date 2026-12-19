@@ -8,12 +8,15 @@ import { useToday } from '../../src/today/useToday';
 
 const api = vi.hoisted(() => ({
   loadEntry: vi.fn(),
+  deleteEntry: vi.fn(),
+  setSetting: vi.fn(),
+  readCycle: vi.fn(),
   loadVersion: vi.fn(),
   loadEntriesInRange: vi.fn(),
   saveEntry: vi.fn(),
   loadPastEntries: vi.fn(),
 }));
-let focused;
+let focused, currentDate;
 vi.mock('expo-router', () => ({
   useIsFocused: () => focused,
   useFocusEffect: (callback) =>
@@ -23,9 +26,10 @@ vi.mock('../../src/journal/useJournalEntry', () => ({
   useJournalEntry: () => api,
 }));
 vi.mock('../../src/store', () => ({
-  getDatabase: async () => ({ getFirstAsync: async () => null }),
+  setSetting: api.setSetting,
+  getDatabase: async () => ({ getFirstAsync: api.readCycle }),
 }));
-vi.mock('../../src/useTodayDate', () => ({ useTodayDate: () => '2026-12-18' }));
+vi.mock('../../src/useTodayDate', () => ({ useTodayDate: () => currentDate }));
 
 // Render the real list and modal with controlled focus, server responses and native views.
 vi.mock('react-native', () => ({
@@ -88,6 +92,7 @@ let root, container;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   focused = true;
+  currentDate = date;
   container = document.createElement('div');
   root = createRoot(container);
   vi.resetAllMocks();
@@ -164,7 +169,7 @@ test('a deleted detail cannot be edited', async () => {
 let today;
 function Today() {
   today = useToday();
-  return null;
+  return today.discardDialog ?? null;
 }
 test('a failed first read requires retry before editing an existing entry', async () => {
   api.loadEntry.mockRejectedValueOnce(Error('offline'));
@@ -241,4 +246,170 @@ test('inline edit refreshes instead of opening a missing row', async () => {
   expect(container.querySelector('output')).toBeNull();
   expect(button('목록 수정')).toBeUndefined();
   expect(api.saveEntry).not.toHaveBeenCalled();
+});
+
+const tomorrow = '2026-12-19';
+async function rollOver() {
+  currentDate = tomorrow;
+  api.loadEntry.mockResolvedValue(null);
+  await render(Today);
+}
+async function refreshToday() {
+  await render(Today, false);
+  const pending = Promise.withResolvers();
+  api.loadEntry.mockReturnValueOnce(pending.promise);
+  await render(Today);
+  return pending;
+}
+
+test('an idle day rolls over together with its history', async () => {
+  await render(Today);
+  await rollOver();
+  expect(today.date).toBe(tomorrow);
+  expect(today.entry).toBeNull();
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(tomorrow, 'week', 21);
+});
+
+test.each(['save', 'discard'])(
+  'midnight waits for %s before switching dates',
+  async (action) => {
+    if (action === 'save') api.loadEntry.mockResolvedValue(null);
+    await render(Today);
+    if (today.entry) await act(async () => today.edit());
+    await act(async () => {
+      today.changeBody('local');
+      today.changePhotos(second.photos);
+    });
+    await rollOver();
+    expect(today.date).toBe(date);
+    expect(today.body).toBe('local');
+    expect(today.editPhotos).toEqual(second.photos);
+    if (action === 'save') {
+      await act(async () => today.save());
+      expect(api.saveEntry).toHaveBeenCalledWith(
+        date,
+        'local',
+        expect.objectContaining({ onlyIfMissing: true }),
+      );
+    } else {
+      await act(async () => today.cancelEdit());
+      await click('수정 취소');
+    }
+    expect(today.date).toBe(tomorrow);
+    expect(api.loadPastEntries).toHaveBeenLastCalledWith(tomorrow, 'week', 21);
+  },
+);
+
+test('refocusing refreshes history but keeps edits tied to the original version', async () => {
+  await render(Today);
+  const pending = await refreshToday();
+  await act(async () => today.edit());
+  await act(async () => today.changeBody('local'));
+  await act(async () => pending.resolve(second));
+  expect(api.loadPastEntries).toHaveBeenCalledTimes(2);
+  expect(today.entry).toEqual(second);
+  await act(async () => today.save());
+  expect(api.saveEntry).toHaveBeenCalledWith(date, 'local', {
+    originalVersion: 'v1',
+    photos: first.photos,
+    onlyIfMissing: false,
+  });
+});
+
+test.each(['save', 'delete'])(
+  'a late read cannot undo a successful %s',
+  async (action) => {
+    await render(Today);
+    const pending = await refreshToday();
+    if (action === 'save') {
+      await act(async () => today.edit());
+      await act(async () => today.save());
+    } else {
+      api.deleteEntry.mockResolvedValue('deleted');
+      await act(async () => {
+        await today.remove(first);
+      });
+    }
+    await act(async () => pending.resolve(second));
+    expect(today.entry).toEqual(
+      action === 'save' ? { ...first, updatedAt: 'v3' } : null,
+    );
+  },
+);
+
+test('delete uses the confirmation snapshot and reloads on conflict', async () => {
+  await render(Today);
+  const target = { date, updatedAt: today.entry.updatedAt };
+  const pending = await refreshToday();
+  await act(async () => pending.resolve(second));
+  api.deleteEntry.mockResolvedValue('conflict');
+  api.loadEntry.mockResolvedValue({ ...second, updatedAt: 'v4' });
+  await act(async () => {
+    await today.remove(target);
+  });
+  expect(api.deleteEntry).toHaveBeenCalledWith(target);
+  expect(today.entry.updatedAt).toBe('v4');
+});
+
+test('typing during save continues with the new version', async () => {
+  await render(Today);
+  await act(async () => today.edit());
+  const pending = Promise.withResolvers();
+  api.saveEntry.mockReturnValueOnce(pending.promise);
+  await act(async () => {
+    void today.save();
+  });
+  await act(async () => today.changeBody('continued'));
+  await act(async () => pending.resolve('v3'));
+  expect(today.body).toBe('continued');
+  await act(async () => today.save());
+  expect(api.saveEntry).toHaveBeenLastCalledWith(
+    date,
+    'continued',
+    expect.objectContaining({ originalVersion: 'v3' }),
+  );
+});
+
+test('history retries independently and ignores late pages after changing cycle', async () => {
+  api.loadPastEntries.mockRejectedValueOnce(Error('offline'));
+  await render(Today);
+  expect(today.status).toBe('ready');
+  expect(today.pastStatus).toBe('error');
+  await act(async () => today.retryPast());
+  expect(today.pastStatus).toBe('ready');
+  const pending = Promise.withResolvers();
+  api.loadPastEntries.mockReturnValueOnce(pending.promise);
+  await act(async () => today.loadMore());
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(date, 'week', 41);
+  await act(async () => today.selectCycle('month'));
+  await act(async () => pending.resolve([first]));
+  expect(api.setSetting).toHaveBeenCalledWith('cycle', 'month');
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(date, 'month', 21);
+  expect(today.past).toEqual([]);
+  expect(api.loadEntry).toHaveBeenCalledTimes(1);
+});
+
+test('a modal save updates history immediately and then reconciles it', async () => {
+  const past = { ...first, date: '2026-12-11' };
+  api.loadPastEntries.mockResolvedValue([past]);
+  await render(Today);
+  const pending = Promise.withResolvers();
+  api.loadPastEntries.mockReturnValueOnce(pending.promise);
+  const saved = { ...past, body: 'edited' };
+  await act(async () => today.applySavedPastEntry(saved));
+  expect(today.past).toEqual([saved]);
+  await act(async () => pending.resolve([]));
+  expect(today.past).toEqual([]);
+});
+
+test('history starts with the saved cycle and restores it on refocus', async () => {
+  api.readCycle.mockResolvedValueOnce({ value: 'year' });
+  await render(Today);
+  expect(api.loadPastEntries).toHaveBeenCalledTimes(1);
+  expect(api.loadPastEntries).toHaveBeenCalledWith(date, 'year', 21);
+  api.readCycle.mockResolvedValueOnce({ value: 'month' });
+  const pending = await refreshToday();
+  await act(async () => pending.resolve(second));
+  expect(today.cycle).toBe('month');
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(date, 'month', 21);
 });
