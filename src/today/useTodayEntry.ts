@@ -25,11 +25,10 @@ export function useTodayEntry(
   {
     loadEntry,
     loadVersion,
-    clearEntry,
+    publishEntry,
     saveEntry,
     deleteEntry,
   }: ReturnType<typeof useJournalEntry>,
-  prepareRefresh: () => Promise<(date: string) => void>,
 ) {
   const [journal, editor] = useJournalEditor<TodayJournal>({
     date: today,
@@ -59,10 +58,7 @@ export function useTodayEntry(
         before.date === key && version !== writeVersion.current;
       if (before.date !== key) setStatus('loading');
       try {
-        const [entry, refreshHistory] = await Promise.all([
-          loadEntry(key),
-          prepareRefresh(),
-        ]);
+        const entry = await loadEntry(key);
         if (!active) return;
         setJournal((current) => {
           if (superseded()) return current;
@@ -75,7 +71,6 @@ export function useTodayEntry(
           }
           return { date: key, entry };
         });
-        refreshHistory(editor.read().date);
         setStatus('ready');
       } catch {
         if (!active || superseded()) return;
@@ -96,15 +91,7 @@ export function useTodayEntry(
     return () => {
       active = false;
     };
-  }, [
-    targetDate,
-    isFocused,
-    retry,
-    loadEntry,
-    setJournal,
-    editor,
-    prepareRefresh,
-  ]);
+  }, [targetDate, isFocused, retry, loadEntry, setJournal, editor]);
 
   function edit() {
     if (!entry || writing.current) return;
@@ -160,7 +147,7 @@ export function useTodayEntry(
       }
       const savedEntry = result.entry;
       writeVersion.current += 1;
-      clearEntry(date);
+      publishEntry(date, savedEntry);
       const outcome = complete(savedEntry.updatedAt);
       if (outcome === 'unchanged') {
         setJournal({ date, entry: savedEntry });
@@ -188,13 +175,14 @@ export function useTodayEntry(
     try {
       const result = await deleteEntry(target);
       if (result === 'conflict') {
-        if (editor.read().date === date) retryToday();
+        if (editor.read().date !== date) return 'stale';
+        retryToday();
       } else {
         if (editor.read().date === date) {
           writeVersion.current += 1;
           setJournal({ date, entry: null });
         }
-        clearEntry(date);
+        publishEntry(date, null);
       }
       return result;
     } catch {
@@ -226,6 +214,7 @@ export function useTodayEntry(
   }
 
   return {
+    targetDate,
     date,
     status,
     retryToday,

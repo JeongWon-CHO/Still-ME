@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import type { Cycle } from '../dates';
 import type { useJournalEntry } from '../journal/useJournalEntry';
@@ -18,10 +18,11 @@ async function readCycle() {
     : undefined;
 }
 
-export function usePastEntries({
-  loadPastEntries,
-  clearPastEntries,
-}: ReturnType<typeof useJournalEntry>) {
+export function usePastEntries(
+  targetDate: string,
+  isFocused: boolean,
+  { loadPastEntries, clearPastEntries }: ReturnType<typeof useJournalEntry>,
+) {
   const [date, setDate] = useState<string>();
   const [past, setPast] = useState<Entry[]>([]);
   const [pastStatus, setPastStatus] = useState<LoadStatus>('loading');
@@ -30,17 +31,24 @@ export function usePastEntries({
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const selectionVersion = useRef(0);
-  const prepareRefresh = useCallback(async () => {
+  useEffect(() => {
+    if (!isFocused) return;
+    let active = true;
     const version = selectionVersion.current;
-    const preference = await readCycle();
-    return (date: string) => {
-      setDate(date);
+    async function refresh() {
+      const preference = await readCycle().catch(() => undefined);
+      if (!active) return;
+      setDate(targetDate);
       if (preference && version === selectionVersion.current)
         setCycle(preference);
       setPastStatus('loading');
       setHistoryVersion((version) => version + 1);
+    }
+    void refresh();
+    return () => {
+      active = false;
     };
-  }, []);
+  }, [targetDate, isFocused]);
 
   useEffect(() => {
     if (!date) return;
@@ -94,7 +102,6 @@ export function usePastEntries({
   }
 
   return {
-    prepareRefresh,
     cycle,
     selectCycle,
     pastStatus,

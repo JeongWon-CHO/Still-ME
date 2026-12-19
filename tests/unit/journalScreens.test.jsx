@@ -4,6 +4,7 @@ import React, { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Alert } from 'react-native';
+import TodayScreen from '../../app/(tabs)/index';
 import Journal from '../../app/(tabs)/journal';
 import { useToday } from '../../src/today/useToday';
 
@@ -11,7 +12,7 @@ const api = vi.hoisted(() => ({
   useJournalEntry: vi.fn(),
   fetchRange: vi.fn(),
   fetchEntry: vi.fn(),
-  clearEntry: vi.fn(),
+  publishEntry: vi.fn(),
   clearPastEntries: vi.fn(),
   loadEntry: vi.fn(),
   deleteEntry: vi.fn(),
@@ -64,8 +65,20 @@ vi.mock('../../src/ui', () => ({
   styles: {},
   useTabContentBottomPadding: () => 0,
 }));
+vi.mock('../../src/today/TodayHeader', () => ({ TodayHeader: () => null }));
+vi.mock('../../src/today/JournalComposer', () => ({
+  JournalComposer: () => null,
+}));
+vi.mock('../../src/today/JournalHistory', () => ({
+  JournalHistory: () => null,
+}));
 vi.mock('../../src/RecordCardHeader', () => ({
-  RecordCardHeader: ({ onEdit }) => <button onClick={onEdit}>목록 수정</button>,
+  RecordCardHeader: ({ onEdit, onDelete }) => (
+    <>
+      <button onClick={onEdit}>목록 수정</button>
+      {onDelete && <button onClick={onDelete}>삭제 요청</button>}
+    </>
+  ),
 }));
 vi.mock('../../src/AppHeader', () => ({ AppHeader: () => null }));
 vi.mock('../../src/Dialog', () => ({ Dialog: ({ children }) => children }));
@@ -498,7 +511,7 @@ vi.mock('../../src/journal/journalApi', () => ({
   fetchJournalEntry: api.fetchEntry,
 }));
 
-async function connectedToday() {
+async function connectedToday(OtherScreen = () => null) {
   const real = await vi.importActual('../../src/journal/useJournalEntry');
   api.useJournalEntry.mockImplementation(real.useJournalEntry);
   const client = new QueryClient();
@@ -508,6 +521,7 @@ async function connectedToday() {
     return (
       <QueryClientProvider client={client}>
         <Today />
+        <OtherScreen />
       </QueryClientProvider>
     );
   }
@@ -536,7 +550,12 @@ test('a modal save cannot reuse an in-flight QueryClient history read', async ()
 test.each(['save', 'delete'])(
   'refocus after %s cannot join a pre-write detail request',
   async (action) => {
-    const { client, Connected } = await connectedToday();
+    let other;
+    function OtherScreen() {
+      other = api.useJournalEntry();
+      return null;
+    }
+    const { client, Connected } = await connectedToday(OtherScreen);
     const old = { ...first, photos: [] };
     const latest =
       action === 'save' ? { ...old, updatedAt: 'v3', body: 'saved' } : null;
@@ -546,8 +565,11 @@ test.each(['save', 'delete'])(
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValue(latest);
     await render(Connected);
+    const past = { ...old, date: '2026-12-11' };
+    api.fetchRange.mockResolvedValue([past]);
     await render(Connected, false);
     await render(Connected);
+    const shared = other.loadEntry(date).catch((error) => error);
     expect(api.fetchEntry).toHaveBeenCalledTimes(2);
     if (action === 'save') {
       await act(async () => today.edit());
@@ -561,10 +583,12 @@ test.each(['save', 'delete'])(
     }
     expect(today.status).toBe('ready');
     expect(today.entry).toEqual(latest);
+    expect(today.past).toEqual([past]);
     await render(Connected, false);
     await render(Connected);
     await act(async () => pending.resolve(old));
     expect(today.entry).toEqual(latest);
+    expect(await shared).toEqual(latest);
     expect(api.fetchEntry).toHaveBeenCalledTimes(3);
     client.clear();
   },
@@ -574,13 +598,39 @@ test('a late deletion conflict from yesterday leaves the loaded day alone', asyn
   await render(Today);
   const deletion = Promise.withResolvers();
   api.deleteEntry.mockReturnValueOnce(deletion.promise);
+  let result;
   await act(async () => {
-    void today.remove(first);
+    result = today.remove(first);
   });
   await rollOver();
   expect(today.date).toBe(tomorrow);
   api.loadEntry.mockRejectedValueOnce(Error('offline'));
   await act(async () => deletion.resolve('conflict'));
+  expect(await result).toBe('stale');
   expect(today.status).toBe('ready');
   expect(api.loadEntry).toHaveBeenCalledTimes(2);
+});
+
+test('history refreshes before the refocused detail resolves', async () => {
+  await render(Today);
+  const past = { ...second, date: '2026-12-11' };
+  api.loadPastEntries.mockResolvedValue([past]);
+  const pending = await refreshToday();
+  expect(today.past).toEqual([past]);
+  await act(async () => pending.reject(Error('offline')));
+  expect(today.past).toEqual([past]);
+});
+
+test('the today screen does not alert about a previous day deletion conflict', async () => {
+  const deletion = Promise.withResolvers();
+  api.deleteEntry.mockReturnValueOnce(deletion.promise);
+  await render(TodayScreen);
+  await click('삭제 요청');
+  await click('삭제');
+  expect(api.deleteEntry).toHaveBeenCalledTimes(1);
+  currentDate = tomorrow;
+  api.loadEntry.mockResolvedValue(null);
+  await render(TodayScreen);
+  await act(async () => deletion.resolve('conflict'));
+  expect(Alert.alert).not.toHaveBeenCalled();
 });

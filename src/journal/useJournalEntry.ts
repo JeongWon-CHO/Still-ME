@@ -1,8 +1,12 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  isCancelledError,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useAccountId } from '../auth/AccountScope';
 import { fromKey } from '../dates';
-import type { Entry } from '../store';
+import type { Entry, EntryWithPhotos } from '../store';
 import type { Cycle } from '../dates';
 import type { EntryPhoto } from './entryPhotos';
 import {
@@ -28,29 +32,43 @@ export function useJournalEntry() {
     const key = ['journal-entry', userId];
     const queryOptions = { networkMode: 'always', retry: false } as const;
     const loadEntry = (date: string) => {
-      return client.fetchQuery({
-        ...queryOptions,
-        queryKey: [...key, date],
-        queryFn: async ({ signal }) => {
-          const row = await fetchJournalEntry(userId, date, signal);
-          if (!row) return null;
-          return {
-            date,
-            body: row.body,
-            updatedAt: row.updatedAt,
-            photos: await Promise.all(
-              row.photos.map((photo) =>
-                downloadJournalPhoto(userId, date, photo, signal),
+      const queryKey = [...key, date];
+      return client
+        .fetchQuery({
+          ...queryOptions,
+          queryKey,
+          queryFn: async ({ signal }) => {
+            const row = await fetchJournalEntry(userId, date, signal);
+            if (!row) return null;
+            return {
+              date,
+              body: row.body,
+              updatedAt: row.updatedAt,
+              photos: await Promise.all(
+                row.photos.map((photo) =>
+                  downloadJournalPhoto(userId, date, photo, signal),
+                ),
               ),
-            ),
-          };
-        },
-      });
+            };
+          },
+        })
+        .catch((error: unknown) => {
+          // Readers sharing a cancelled pre-write request receive the committed row.
+          if (isCancelledError(error)) {
+            const committed = client.getQueryData<EntryWithPhotos | null>(
+              queryKey,
+            );
+            if (committed !== undefined) return committed;
+          }
+          throw error;
+        });
     };
     return {
       loadEntry,
-      clearEntry(date: string) {
-        client.removeQueries({ queryKey: [...key, date], exact: true });
+      publishEntry(date: string, entry: EntryWithPhotos | null) {
+        const queryKey = [...key, date];
+        client.removeQueries({ queryKey, exact: true });
+        client.setQueryData(queryKey, entry);
       },
       loadEntriesInRange(start: string, end: string) {
         return client.fetchQuery({

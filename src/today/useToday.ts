@@ -11,8 +11,8 @@ export function useToday() {
   const journal = useJournalEntry();
   const isFocused = useIsFocused();
   const today = useTodayDate();
-  const { prepareRefresh, ...history } = usePastEntries(journal);
-  const entry = useTodayEntry(today, isFocused, journal, prepareRefresh);
+  const { targetDate, ...entry } = useTodayEntry(today, isFocused, journal);
+  const history = usePastEntries(targetDate, isFocused, journal);
 
   return { ...entry, ...history };
 }
