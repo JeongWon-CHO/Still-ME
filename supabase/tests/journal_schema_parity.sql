@@ -33,6 +33,15 @@ with targets as (
   select t.oid, 'privilege', jsonb_build_array(r, op, has_table_privilege(r, t.oid, op))
   from targets t cross join unnest(array['authenticated','anon']) r
   cross join unnest(array['SELECT','INSERT','UPDATE','DELETE']) op
+  union all
+  select t.oid, 'past entries RPC', jsonb_build_array(
+    p.prosecdef, p.provolatile, p.proconfig, pg_get_function_result(p.oid),
+    replace(p.prosrc, n.nspname || '.journal_entries', 'journal_entries'),
+    has_function_privilege('authenticated', p.oid, 'execute'),
+    has_function_privilege('anon', p.oid, 'execute'))
+  from targets t join pg_class c on c.oid = t.oid
+  join pg_namespace n on n.oid = c.relnamespace
+  join pg_proc p on p.oid = (n.nspname || '.past_journal_entries(date,text,date,integer)')::regprocedure
 ), mismatches as (
   select kind, spec from definitions
   group by kind, spec

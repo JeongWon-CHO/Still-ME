@@ -23,13 +23,21 @@ export function usePastEntries(
   isFocused: boolean,
   { loadPastEntries, clearPastEntries }: ReturnType<typeof useJournalEntry>,
 ) {
-  const [date, setDate] = useState<string>();
   const [past, setPast] = useState<Entry[]>([]);
   const [pastStatus, setPastStatus] = useState<LoadStatus>('loading');
-  const [historyVersion, setHistoryVersion] = useState(0);
-  const [cycle, setCycle] = useState<Cycle>('week');
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  // A retry repeats this exact request. Refocusing or saving re-reads the
+  // visible range from the top so earlier edits and deletions are reflected.
+  const [page, setPage] = useState<{
+    date?: string;
+    cycle: Cycle;
+    limit: number;
+    prefix?: Entry[];
+  }>({ cycle: 'week', limit: PAGE_SIZE });
+  const { date, cycle, limit } = page;
 
+  // Only the current request can publish rows or advance its cursor.
+  // Invalidate synchronously so queued presses cannot reuse an old page.
+  const activePage = useRef<typeof page | null>(null);
   const selectionVersion = useRef(0);
   useEffect(() => {
     if (!isFocused) return;
@@ -38,44 +46,62 @@ export function usePastEntries(
     async function refresh() {
       const preference = await readCycle().catch(() => undefined);
       if (!active) return;
-      setDate(targetDate);
-      if (preference && version === selectionVersion.current)
-        setCycle(preference);
+      const restored =
+        version === selectionVersion.current ? preference : undefined;
+      setPage((current) => ({
+        date: targetDate,
+        cycle: restored ?? current.cycle,
+        limit:
+          current.date !== targetDate ||
+          (restored && restored !== current.cycle)
+            ? PAGE_SIZE
+            : current.limit,
+      }));
       setPastStatus('loading');
-      setHistoryVersion((version) => version + 1);
     }
     void refresh();
     return () => {
       active = false;
+      activePage.current = null;
+      setPastStatus('loading');
+      clearPastEntries();
     };
-  }, [targetDate, isFocused]);
+  }, [targetDate, isFocused, clearPastEntries]);
 
   useEffect(() => {
     if (date !== targetDate) return;
-    let active = true;
-    loadPastEntries(date, cycle, limit + 1).then(
+    activePage.current = page;
+    const { prefix, limit } = page;
+    const request = prefix
+      ? loadPastEntries(
+          date,
+          cycle,
+          PAGE_SIZE + 1,
+          prefix[prefix.length - 1].date,
+        )
+      : loadPastEntries(date, cycle, limit + 1);
+    request.then(
       (rows) => {
-        if (active) {
-          setPast(rows);
+        if (activePage.current === page) {
+          setPast(prefix ? [...prefix, ...rows] : rows);
           setPastStatus('ready');
         }
       },
       () => {
-        if (active) setPastStatus('error');
+        if (activePage.current === page) setPastStatus('error');
       },
     );
     return () => {
-      active = false;
+      activePage.current = null;
     };
-  }, [date, targetDate, cycle, limit, historyVersion, loadPastEntries]);
+  }, [date, targetDate, cycle, page, loadPastEntries]);
 
   async function selectCycle(value: Cycle) {
     if (value === cycle && limit === PAGE_SIZE) return;
     setPastStatus('loading');
-    setLimit(PAGE_SIZE);
+    setPage({ date, cycle: value, limit: PAGE_SIZE });
     if (value === cycle) return;
     selectionVersion.current++;
-    setCycle(value);
     try {
       await setSetting('cycle', value);
     } catch {
@@ -85,20 +111,36 @@ export function usePastEntries(
 
   function retryPast() {
     setPastStatus('loading');
-    setHistoryVersion((version) => version + 1);
+    setPage((request) => ({ ...request }));
   }
 
   function loadMore() {
+    if (
+      activePage.current !== page ||
+      status !== 'ready' ||
+      past.length <= limit
+    )
+      return;
+    activePage.current = null;
     setPastStatus('loading');
-    setLimit((count) => count + PAGE_SIZE);
+    setPage({
+      date,
+      cycle,
+      limit: limit + PAGE_SIZE,
+      prefix: past.slice(0, limit),
+    });
   }
 
   function applySavedPastEntry(entry: Entry) {
+    activePage.current = null;
     clearPastEntries();
+    // Show the edit immediately, but withhold the lookahead until refreshed.
     setPast((rows) =>
-      rows.map((row) => (row.date === entry.date ? entry : row)),
+      rows
+        .slice(0, limit)
+        .map((row) => (row.date === entry.date ? entry : row)),
     );
-    setHistoryVersion((version) => version + 1);
+    setPage((current) => ({ ...current, prefix: undefined }));
   }
 
   // Settings and rows may both finish after the detail has changed days.

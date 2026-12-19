@@ -5,7 +5,6 @@ import {
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useAccountId } from '../auth/AccountScope';
-import { fromKey } from '../dates';
 import type { Entry, EntryWithPhotos } from '../store';
 import type { Cycle } from '../dates';
 import type { EntryPhoto } from './entryPhotos';
@@ -14,7 +13,11 @@ import {
   saveAccountJournal,
 } from './accountJournalWrites';
 import { downloadJournalPhoto } from './journalPhotoStorage';
-import { fetchJournalEntry, fetchJournalRange } from './journalApi';
+import {
+  fetchJournalEntry,
+  fetchJournalRange,
+  fetchPastJournalEntries,
+} from './journalApi';
 
 export function useJournalEntry() {
   const userId = useAccountId();
@@ -90,34 +93,20 @@ export function useJournalEntry() {
         });
       },
       clearPastEntries() {
-        // A post-save fetch must not join a read started before the write.
+        // A new focus or modal save must not reuse an earlier history request.
         client.removeQueries({ queryKey: [...key, 'past'] });
       },
-      loadPastEntries(date: string, cycle: Cycle, limit: number) {
-        const match = {
-          week: (value: string) =>
-            fromKey(value).getDay() === fromKey(date).getDay(),
-          month: (value: string) => value.slice(8) === date.slice(8),
-          year: (value: string) => value.slice(5) === date.slice(5),
-        }[cycle];
+      loadPastEntries(
+        date: string,
+        cycle: Cycle,
+        limit: number,
+        before?: string,
+      ) {
         return client.fetchQuery({
           ...queryOptions,
-          queryKey: [...key, 'past', date, cycle, limit],
-          queryFn: async ({ signal }) => {
-            const entries: Entry[] = [];
-            for (let offset = 0; entries.length < limit; offset += 100) {
-              const rows = await fetchJournalRange(
-                userId,
-                date,
-                signal,
-                undefined,
-                offset,
-              );
-              entries.push(...rows.filter((row) => match(row.date)));
-              if (rows.length < 100) break;
-            }
-            return entries.slice(0, limit);
-          },
+          queryKey: [...key, 'past', date, cycle, limit, before],
+          queryFn: ({ signal }) =>
+            fetchPastJournalEntries(date, cycle, limit, signal, before),
         });
       },
       async loadVersion(date: string) {

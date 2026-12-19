@@ -1,3 +1,4 @@
+import type { Cycle } from '../dates';
 import { supabase } from '../auth/supabase';
 import { photoSummary, type StoredEntryPhoto } from './entryPhotos';
 
@@ -75,29 +76,62 @@ export async function fetchJournalRange(
   end: string,
   signal: AbortSignal,
   start?: string,
-  offset = 0,
-  size = 100,
 ) {
   const query = journalTable()
     .select('date:entry_date,body,updatedAt:updated_at,photos')
     .eq('user_id', userId)
     .lt('entry_date', end)
     .order('entry_date', { ascending: false })
-    .range(offset, offset + size - 1)
+    .limit(100)
     .abortSignal(signal);
   if (start) query.gte('entry_date', start);
-  const { data, error } =
-    await query.returns<
-      {
-        date: string;
-        body: string;
-        updatedAt: string;
-        photos: StoredEntryPhoto[];
-      }[]
-    >();
+  const { data, error } = await query.returns<
+    {
+      date: string;
+      body: string;
+      updatedAt: string;
+      photos: StoredEntryPhoto[];
+    }[]
+  >();
   if (error) throw error;
   return data.map(({ photos, ...entry }) => ({
     ...entry,
     ...photoSummary(photos),
   }));
+}
+
+// Keep the reference date fixed when advancing through matching entries.
+// A refresh may cover several already visible pages, beyond the RPC cap.
+export async function fetchPastJournalEntries(
+  date: string,
+  cycle: Cycle,
+  limit: number,
+  signal: AbortSignal,
+  before?: string,
+) {
+  if (!supabase) throw new Error('Supabase is not configured');
+  const entries = [];
+  while (entries.length < limit) {
+    if (signal.aborted) throw signal.reason ?? new Error('Aborted');
+    const size = Math.min(100, limit - entries.length);
+    const { data, error } = await supabase
+      .rpc('past_journal_entries', {
+        p_date: date,
+        p_cycle: cycle,
+        p_before: before ?? null,
+        p_limit: size,
+      })
+      .select('date:entry_date,body,updatedAt:updated_at,photos')
+      .order('entry_date', { ascending: false })
+      .abortSignal(signal)
+      .returns<(JournalRow & { date: string })[]>();
+    if (error) throw error;
+    if (!Array.isArray(data)) throw new Error('Invalid past journal response');
+    for (const { photos, ...row } of data) {
+      entries.push({ ...row, ...photoSummary(photos) });
+    }
+    if (data.length < size) break;
+    before = data[data.length - 1].date;
+  }
+  return entries;
 }
