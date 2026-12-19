@@ -10,7 +10,7 @@ import { useToday } from '../../src/today/useToday';
 
 const api = vi.hoisted(() => ({
   useJournalEntry: vi.fn(),
-  fetchRange: vi.fn(),
+  fetchPast: vi.fn(),
   fetchEntry: vi.fn(),
   publishEntry: vi.fn(),
   clearPastEntries: vi.fn(),
@@ -390,17 +390,30 @@ test('typing during save continues with the new version', async () => {
   );
 });
 
+const weeks = Array.from({ length: 43 }, (_, i) => ({
+  ...first,
+  date: new Date(Date.UTC(2026, 11, 18 - 7 * (i + 1)))
+    .toISOString()
+    .slice(0, 10),
+}));
+
 test('history retries independently and ignores late pages after changing cycle', async () => {
   api.loadPastEntries.mockRejectedValueOnce(Error('offline'));
   await render(Today);
   expect(today.status).toBe('ready');
   expect(today.pastStatus).toBe('error');
+  api.loadPastEntries.mockResolvedValueOnce(weeks.slice(0, 21));
   await act(async () => today.retryPast());
   expect(today.pastStatus).toBe('ready');
   const pending = Promise.withResolvers();
   api.loadPastEntries.mockReturnValueOnce(pending.promise);
   await act(async () => today.loadMore());
-  expect(api.loadPastEntries).toHaveBeenLastCalledWith(date, 'week', 41);
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(
+    date,
+    'week',
+    21,
+    weeks[19].date,
+  );
   await act(async () => today.selectCycle('month'));
   await act(async () => pending.resolve([first]));
   expect(api.setSetting).toHaveBeenCalledWith('cycle', 'month');
@@ -507,7 +520,7 @@ vi.mock('../../src/journal/journalPhotoStorage', () => ({
   downloadJournalPhoto: vi.fn(),
 }));
 vi.mock('../../src/journal/journalApi', () => ({
-  fetchJournalRange: api.fetchRange,
+  fetchPastJournalEntries: api.fetchPast,
   fetchJournalEntry: api.fetchEntry,
 }));
 
@@ -515,7 +528,7 @@ async function connectedToday(OtherScreen = () => null) {
   const real = await vi.importActual('../../src/journal/useJournalEntry');
   api.useJournalEntry.mockImplementation(real.useJournalEntry);
   const client = new QueryClient();
-  api.fetchRange.mockResolvedValue([]);
+  api.fetchPast.mockResolvedValue([]);
   api.fetchEntry.mockResolvedValue(null);
   function Connected() {
     return (
@@ -533,7 +546,7 @@ test('a modal save cannot reuse an in-flight QueryClient history read', async ()
   const old = { ...first, date: '2026-12-11' };
   const saved = { ...old, body: 'edited' };
   const pending = Promise.withResolvers();
-  api.fetchRange
+  api.fetchPast
     .mockResolvedValueOnce([old])
     .mockReturnValueOnce(pending.promise)
     .mockResolvedValue([saved]);
@@ -543,7 +556,7 @@ test('a modal save cannot reuse an in-flight QueryClient history read', async ()
   await act(async () => today.applySavedPastEntry(saved));
   await act(async () => pending.resolve([old]));
   expect(today.past).toEqual([saved]);
-  expect(api.fetchRange).toHaveBeenCalledTimes(3);
+  expect(api.fetchPast).toHaveBeenCalledTimes(3);
   client.clear();
 });
 
@@ -566,7 +579,7 @@ test.each(['save', 'delete'])(
       .mockResolvedValue(latest);
     await render(Connected);
     const past = { ...old, date: '2026-12-11' };
-    api.fetchRange.mockResolvedValue([past]);
+    api.fetchPast.mockResolvedValue([past]);
     await render(Connected, false);
     await render(Connected);
     const shared = other.loadEntry(date).catch((error) => error);
@@ -732,4 +745,43 @@ test('clearing the query client does not restart an abandoned detail read', asyn
   await act(async () => pending.resolve(null));
   expect(api.fetchEntry).toHaveBeenCalledTimes(1);
   expect(client.getQueryCache().getAll()).toHaveLength(0);
+});
+
+test('more uses the last visible date, retries the same cursor and keeps the lookahead exactly once', async () => {
+  api.loadPastEntries
+    .mockResolvedValueOnce(weeks.slice(0, 21))
+    .mockRejectedValueOnce(Error('offline'))
+    .mockResolvedValueOnce(weeks.slice(20, 41))
+    .mockResolvedValueOnce(weeks.slice(40));
+  await render(Today);
+  await act(async () => today.loadMore());
+  expect(today.pastStatus).toBe('error');
+  await act(async () => today.retryPast());
+  expect(today.past).toEqual(weeks.slice(0, 41));
+  await act(async () => today.loadMore());
+  expect(today.past).toEqual(weeks);
+  expect(api.loadPastEntries.mock.calls).toEqual([
+    [date, 'week', 21],
+    [date, 'week', 21, weeks[19].date],
+    [date, 'week', 21, weeks[19].date],
+    [date, 'week', 21, weeks[39].date],
+  ]);
+  await act(async () => today.loadMore());
+  expect(api.loadPastEntries).toHaveBeenCalledTimes(4);
+});
+
+test('refocus refreshes all visible pages and midnight drops the previous cursor', async () => {
+  const changed = [{ ...weeks[0], body: 'updated' }, ...weeks.slice(1, 41)];
+  api.loadPastEntries
+    .mockResolvedValueOnce(weeks.slice(0, 21))
+    .mockResolvedValueOnce(weeks.slice(20, 41))
+    .mockResolvedValueOnce(changed);
+  await render(Today);
+  await act(async () => today.loadMore());
+  await render(Today, false);
+  await render(Today);
+  expect(today.past).toEqual(changed);
+  await rollOver();
+  expect(api.loadPastEntries).toHaveBeenLastCalledWith(tomorrow, 'week', 21);
+  expect(today.past).toEqual([]);
 });
