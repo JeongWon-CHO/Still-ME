@@ -1,8 +1,13 @@
 import type { Entry, EntryWithPhotos } from '../store';
-import type { JournalDraft } from './draftStore';
 import { emptyPhotos, type EntryPhoto } from './entryPhotos';
 
-export function initialDraft(entry?: EntryWithPhotos): JournalDraft {
+export type JournalEdit = {
+  body: string;
+  photos: EntryPhoto[];
+  originalVersion: string | null;
+};
+
+export function initialEdit(entry?: EntryWithPhotos): JournalEdit {
   return {
     body: entry?.body ?? '',
     photos: entry?.photos ?? emptyPhotos,
@@ -10,50 +15,35 @@ export function initialDraft(entry?: EntryWithPhotos): JournalDraft {
   };
 }
 
-export async function restoreDraft(
-  load: (date: string) => Promise<JournalDraft | null>,
-  entry: Entry,
-  photos: EntryPhoto[] | ((date: string) => Promise<EntryPhoto[]>),
-) {
-  const stored = await load(entry.date);
-  if (stored) return stored;
-  return initialDraft({
-    ...entry,
-    photos: typeof photos === 'function' ? await photos(entry.date) : photos,
-  });
-}
-
-export function hasDraft({
+export function hasActiveEdit({
   entry,
-  draft,
+  content,
 }: {
   entry: Entry | null;
-  draft?: JournalDraft;
+  content?: JournalEdit;
 }) {
   return (
-    !!draft &&
-    (entry !== null || !!draft.body.trim() || draft.photos.length > 0)
+    !!content &&
+    (entry !== null || !!content.body.trim() || content.photos.length > 0)
   );
 }
 
-// An empty string may be a newer edit than the draft returned by SQLite.
-export function keepLocalDraft(
+// Keep even an empty edit if input changed during the server request.
+export function keepLocalEdit(
   before: EditorState,
   current: EditorState & { entry: Entry | null },
 ) {
-  return current.draft !== before.draft || hasDraft(current);
+  return current.content !== before.content || hasActiveEdit(current);
 }
 
-export type EditorState = { date: string; draft?: JournalDraft };
+export type EditorState = { date: string; content?: JournalEdit };
 
 // Event handlers can run before React renders the preceding input.
 export function createJournalEditor<T extends EditorState>(
   initial: T,
-  persist: (date: string, draft: JournalDraft, immediate?: boolean) => void,
   publish?: (state: T) => void,
 ) {
   let current = initial;
-  let restoreId = 0;
   let session = 0;
 
   function publishState(next: T) {
@@ -64,50 +54,75 @@ export function createJournalEditor<T extends EditorState>(
   function set(update: T | ((previous: T) => T)) {
     const next = typeof update === 'function' ? update(current) : update;
     if (next === current) return;
-    if (next.date !== current.date || next.draft !== current.draft) session++;
+    if (next.date !== current.date || next.content !== current.content)
+      session++;
     publishState(next);
   }
   return {
     read: () => current,
     set,
-    async restore(date: string, load: () => Promise<JournalDraft>) {
-      const request = ++restoreId;
-      const before = current;
-      const draft = await load();
-      if (request === restoreId && current === before)
-        set({ ...current, date, draft });
-    },
     change(
       date: string,
-      patch: Pick<JournalDraft, 'body'> | Pick<JournalDraft, 'photos'>,
-      fallback?: JournalDraft,
+      patch: Pick<JournalEdit, 'body'> | Pick<JournalEdit, 'photos'>,
+      fallback?: JournalEdit,
     ) {
-      const previous = current.draft ?? fallback;
+      const previous = current.content ?? fallback;
       if (current.date !== date || !previous) return;
-      const draft = { ...previous, ...patch };
-      persist(date, draft);
-      publishState({ ...current, draft });
+      const content = { ...previous, ...patch };
+      publishState({ ...current, content });
     },
-    // Capture the edit before awaiting the server. A reopened draft can have
+    // Capture the edit before awaiting the server. A new editing session can have
     // the same date and version but must not inherit this save.
-    trackSave(saved: JournalDraft | undefined) {
+    trackSave(saved: JournalEdit | undefined) {
       const started = session;
-      const active = current.draft === saved;
+      const active = current.content === saved;
       return (updatedAt: string) => {
         if (!active || session !== started) return 'stale' as const;
-        if (current.draft === saved) {
+        if (current.content === saved) {
           return 'unchanged' as const;
         }
-        if (!current.draft) return 'stale' as const;
-        const draft = { ...current.draft, originalVersion: updatedAt };
+        if (!current.content) return 'stale' as const;
+        const content = { ...current.content, originalVersion: updatedAt };
         session++;
-        persist(current.date, draft, true);
-        publishState({ ...current, draft });
+        publishState({ ...current, content });
         return 'continued' as const;
       };
     },
     finish() {
-      set({ ...current, draft: undefined });
+      set({ ...current, content: undefined });
     },
   };
+}
+
+export function hasJournalChanges(
+  content: JournalEdit,
+  original: EntryWithPhotos | null,
+) {
+  if (!original)
+    return (
+      content.originalVersion !== null ||
+      content.body.length > 0 ||
+      content.photos.length > 0
+    );
+  const photos = original.photos;
+
+  return (
+    content.originalVersion !== original.updatedAt ||
+    content.body !== original.body ||
+    content.photos.length !== photos.length ||
+    content.photos.some((photo, index) => photo.id !== photos[index].id)
+  );
+}
+
+export function isCurrentEdit(current: EditorState, target: EditorState) {
+  return current.date === target.date && current.content === target.content;
+}
+
+// A refresh can remove the server row while its only unsaved copy is open.
+export function withEditingEntry(rows: Entry[], original: Entry | null) {
+  if (!original || rows.some((row) => row.date === original.date)) return rows;
+  const index = rows.findIndex((row) => row.date < original.date);
+  const next = rows.slice();
+  next.splice(index < 0 ? next.length : index, 0, original);
+  return next;
 }

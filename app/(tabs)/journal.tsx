@@ -30,10 +30,11 @@ export default function Journal() {
     error,
     editing,
     cancelEdit,
-    draft,
-    setDraft,
-    draftPhotos,
-    setDraftPhotos,
+    discardDialog,
+    body,
+    changeBody,
+    editPhotos,
+    changePhotos,
     busy,
     edit,
     move,
@@ -47,7 +48,6 @@ export default function Journal() {
     cancelDelete,
     confirmDelete,
   } = useJournal(newEntryDate ?? openEntryDate);
-  const openEntry = entries.find((entry) => entry.date === openEntryDate);
   const hasWritableDates = dayKey(new Date(year, index, 1)) <= today;
   const todayDate = fromKey(today);
   const isCurrentMonth =
@@ -55,13 +55,14 @@ export default function Journal() {
 
   const selectDate = useCallback(
     (date: string) => {
+      if (date === editing) return;
       if (entries.some((entry) => entry.date === date)) {
         setOpenEntryDate(date);
       } else if (canCreate && date <= today) {
         setNewEntryDate(date);
       }
     },
-    [canCreate, entries, today],
+    [canCreate, entries, today, editing],
   );
 
   return (
@@ -142,12 +143,12 @@ export default function Journal() {
             />
             {editing === entry.date ? (
               <EntryEditor
-                body={draft}
-                photos={draftPhotos}
+                body={body}
+                photos={editPhotos}
                 photosEnabled
                 busy={busy}
-                onChange={setDraft}
-                onChangePhotos={setDraftPhotos}
+                onChange={changeBody}
+                onChangePhotos={changePhotos}
                 onCancel={cancelEdit}
                 onSave={() => void update(entry)}
               />
@@ -159,20 +160,23 @@ export default function Journal() {
           </View>
         )}
       />
-      {openEntry && (
+      {discardDialog}
+      {openEntryDate && (
         <JournalEntryModal
-          entry={openEntry}
+          key={openEntryDate}
+          date={openEntryDate}
           onSaved={applySavedEntry}
           onClose={() => setOpenEntryDate(undefined)}
         />
       )}
       {newEntryDate && (
         <JournalWriteSheet
+          key={newEntryDate}
           date={newEntryDate}
           photosEnabled
           busy={busy}
           onClose={() => setNewEntryDate(undefined)}
-          onSave={(draft) => create(newEntryDate, draft)}
+          onSave={(content, read) => create(newEntryDate, content, read)}
         />
       )}
       {pendingDelete && (

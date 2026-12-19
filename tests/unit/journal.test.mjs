@@ -1,5 +1,5 @@
 import { createJournalEditor } from '../../src/journal/journalEditor';
-import { saveJournalDraft } from '../../src/journal/saveJournalDraft';
+import { saveJournalEdit } from '../../src/journal/saveJournalEdit';
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, afterEach, expect, test, vi } from 'vitest';
 import {
@@ -16,16 +16,6 @@ import {
   removeJournalPhotos,
 } from '../../src/journal/journalPhotoStorage';
 import { retryJournalPhotoCleanup } from '../../src/journal/journalPhotoCleanup';
-import {
-  saveDraft,
-  loadDraft,
-  deleteDraft,
-} from '../../src/journal/draftStore';
-
-vi.mock('react-native', () => ({ Alert: { alert: vi.fn() } }));
-vi.mock('../../src/auth/AccountScope', () => ({}));
-import { createDraftQueue } from '../../src/journal/useJournalDraft';
-
 let db;
 vi.mock('../../src/store', () => ({
   getDatabase: async () => ({
@@ -54,7 +44,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   db = new DatabaseSync(':memory:');
   db.exec(`
-    CREATE TABLE journal_drafts(owner TEXT,date TEXT,body TEXT,photos_json TEXT,original_version TEXT,updated_at TEXT,PRIMARY KEY(owner,date));
     CREATE TABLE journal_photo_cleanup(owner TEXT,date TEXT,photo_id TEXT,due_at INTEGER,PRIMARY KEY(owner,date,photo_id));
   `);
   fetchJournalEntry.mockResolvedValue(null);
@@ -110,42 +99,15 @@ test('an identical retry after a lost response is idempotent', async () => {
   expect(saveJournalEntry).not.toHaveBeenCalled();
 });
 
-test('completion preserves a draft when only the photos changed', async () => {
-  const draft = {
-    body: 'same',
-    photos: [photo('first')],
-    originalVersion: 'v1',
-  };
-  const newer = { ...draft, photos: [photo('second')] };
-  await saveDraft(userId, date, newer);
-  await deleteDraft(userId, date, draft);
-  expect(await loadDraft(userId, date)).toEqual(newer);
-});
-
-test('a newer local draft survives completion of an earlier save', async () => {
-  const draft = { body: 'first', photos: [], originalVersion: null };
-  const newer = { ...draft, body: 'second' };
-  await saveDraft(userId, date, newer);
-  await deleteDraft(userId, date, draft);
-  expect(await loadDraft(userId, date)).toEqual(newer);
-  await deleteDraft(userId, date, newer);
-  expect(await loadDraft(userId, date)).toBeNull();
-});
-
-test('a lost save response preserves the draft and referenced photos during retry', async () => {
+test('a lost save response preserves referenced photos during retry', async () => {
   vi.useFakeTimers();
-  const draft = {
-    body: input.body,
-    photos: [photo('kept')],
-    originalVersion: null,
-  };
-  await saveDraft(userId, date, draft);
+  const photos = [photo('kept')];
   saveJournalEntry.mockRejectedValueOnce(new Error('offline'));
-  await expect(
-    saveAccountJournal({ ...input, photos: draft.photos }),
-  ).rejects.toThrow('offline');
-  expect(await loadDraft(userId, date)).toEqual(draft);
-  fetchJournalEntry.mockResolvedValue({ ...entry, photos: draft.photos });
+  await expect(saveAccountJournal({ ...input, photos })).rejects.toThrow(
+    'offline',
+  );
+
+  fetchJournalEntry.mockResolvedValue({ ...entry, photos });
   vi.advanceTimersByTime(301000);
   await retryJournalPhotoCleanup(userId);
   expect(removeJournalPhotos).not.toHaveBeenCalled();
@@ -248,62 +210,11 @@ test('invalid later photos prevent any upload or cleanup work', async () => {
   expect(db.prepare('select * from journal_photo_cleanup').all()).toEqual([]);
 });
 
-test('typing batches writes and loading immediately flushes the latest input', async () => {
-  vi.useFakeTimers();
-  const queue = createDraftQueue(userId);
-  const first = { body: 'first', photos: [], originalVersion: null };
-  const last = { ...first, body: 'last' };
-  queue.change(date, first);
-  await vi.advanceTimersByTimeAsync(150);
-  queue.change(date, last);
-  await vi.advanceTimersByTimeAsync(199);
-  expect(await loadDraft(userId, date)).toBeNull();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(await loadDraft(userId, date)).toEqual(last);
-  queue.change(date, first);
-  expect(await queue.load(date)).toEqual(first);
-});
-test('background flush only writes the current account and clearing cancels a timer', async () => {
-  vi.useFakeTimers();
-  const mine = createDraftQueue(userId),
-    other = createDraftQueue('other');
-  const draft = { body: 'draft', photos: [], originalVersion: null };
-  mine.change(date, draft);
-  mine.change('2026-12-17', draft);
-  other.change(date, draft);
-  mine.flushAll();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(await loadDraft(userId, date)).toEqual(draft);
-  expect(await loadDraft(userId, '2026-12-17')).toEqual(draft);
-  expect(await loadDraft('other', date)).toBeNull();
-  await other.clear(date);
-  await vi.advanceTimersByTimeAsync(201);
-  expect(await loadDraft('other', date)).toBeNull();
-});
-test('a failed write can retry and completion protects later edits', async () => {
-  vi.useFakeTimers();
-  const queue = createDraftQueue(userId);
-  const draft = { body: 'draft', photos: [], originalVersion: null };
-  queue.change(date, draft);
-  db.exec('ALTER TABLE journal_drafts RENAME TO offline');
-  await expect(queue.flush(date)).rejects.toThrow();
-  db.exec('ALTER TABLE offline RENAME TO journal_drafts');
-  await queue.flush(date);
-  expect(await loadDraft(userId, date)).toEqual(draft);
-  const newer = { ...draft, body: 'changed' };
-  queue.change(date, newer);
-  await queue.complete(date, draft);
-  expect(await queue.load(date)).toEqual(newer);
-  await queue.complete(date, newer);
-  expect(await queue.load(date)).toBeNull();
-});
-
 test.each([null, 'v1'])(
-  'late edits after saving %s persist and resave against the committed version',
+  'late edits after saving %s resave against the committed version',
   async (originalVersion) => {
-    const drafts = createDraftQueue(userId);
-    const draft = { originalVersion, body: 'first', photos: [] };
-    const editor = createJournalEditor({ date, draft }, drafts.change);
+    const content = { originalVersion, body: 'first', photos: [] };
+    const editor = createJournalEditor({ date, content });
     const pending = Promise.withResolvers();
     const started = Promise.withResolvers();
     const saveEntry = vi.fn(async (_date, _body, options) => {
@@ -311,8 +222,8 @@ test.each([null, 'v1'])(
       expect(options.onlyIfMissing).toBe(originalVersion === null);
       return pending.promise;
     });
-    const complete = editor.trackSave(draft);
-    const saving = saveJournalDraft({ date, drafts, draft, saveEntry });
+    const complete = editor.trackSave(content);
+    const saving = saveJournalEdit({ date, content, saveEntry });
     await started.promise;
     editor.change(date, { body: 'second' });
     editor.change(date, { photos: [photo('late')] });
@@ -320,49 +231,41 @@ test.each([null, 'v1'])(
     const result = await saving;
     expect(result.status).toBe('success');
     expect(complete(result.entry.updatedAt)).toBe('continued');
-    await result.cleanup;
-    await drafts.flush(date);
-    const restored = await loadDraft(userId, date);
-    expect(restored).toEqual({
+
+    const latest = editor.read().content;
+    expect(latest).toEqual({
       originalVersion: 'v2',
       body: 'second',
       photos: [photo('late')],
     });
-    expect(restored).toEqual(editor.read().draft);
     const retry = vi.fn(async () => 'v3');
-    const saved = await saveJournalDraft({
+    const saved = await saveJournalEdit({
       date,
-      drafts,
-      draft: restored,
+      content: latest,
       saveEntry: retry,
     });
     expect(retry).toHaveBeenCalledWith(date, 'second', {
       onlyIfMissing: false,
       originalVersion: 'v2',
-      photos: restored.photos,
+      photos: latest.photos,
     });
     expect(saved.status).toBe('success');
-    await saved.cleanup;
-    expect(await loadDraft(userId, date)).toBeNull();
   },
 );
 
-test('a different device can still conflict after a local save advances the draft', async () => {
-  const drafts = createDraftQueue(userId);
-  const draft = { originalVersion: 'v1', body: 'first', photos: [] };
-  const editor = createJournalEditor({ date, draft }, drafts.change);
-  const complete = editor.trackSave(draft);
+test('a different device can still conflict after a local save advances the content', async () => {
+  const content = { originalVersion: 'v1', body: 'first', photos: [] };
+  const editor = createJournalEditor({ date, content });
+  const complete = editor.trackSave(content);
   editor.change(date, { body: 'late' });
   complete('v2');
   fetchJournalEntry.mockResolvedValue({ ...entry, updatedAt: 'v3' });
-  const result = await saveJournalDraft({
+  const result = await saveJournalEdit({
     date,
-    drafts,
-    draft: editor.read().draft,
+    content: editor.read().content,
     saveEntry: (date, body, options) =>
       saveAccountJournal({ date, userId, body, ...options }),
   });
   expect(result.status).toBe('conflict');
   expect(saveJournalEntry).not.toHaveBeenCalled();
-  expect(await loadDraft(userId, date)).toEqual(editor.read().draft);
 });
