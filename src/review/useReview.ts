@@ -64,8 +64,11 @@ export function useReview({
       mounted.current = false;
     };
   }, []);
-  // 저장 실패 후 포커스가 돌아와도 편집본을 DB 값으로 교체하지 않는다.
-  const failedSaveKey = useRef<string | null>(null);
+  // 편집 중인 대상은 포커스 복귀 시 참고 자료만 다시 읽는다.
+  const editingKey = useRef<string | null>(null);
+  const [contextStatus, setContextStatus] = useState<
+    'loading' | 'ready' | 'error'
+  >('ready');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [weekly, setWeekly] = useState<
     { period: string; answer: string | undefined }[]
@@ -99,23 +102,26 @@ export function useReview({
       if (cycle === 'year' && annualLoadKey.current === key) return;
       let active = true;
       setShowCompletionToast(false);
-      setStatus('loading');
+      const preserveEditor = editingKey.current === key;
+      if (!preserveEditor) setStatus('loading');
+      setContextStatus('loading');
+      setEntries([]);
+      setWeekly([]);
       async function load() {
         await pendingWrite.current;
         if (!active) return;
-
-        if (failedSaveKey.current === key) {
-          setStatus('ready');
-          return;
-        }
         await ensureReviewStorageReady();
         if (!active) return;
-        const [diary, review, weeklySummaries] = await Promise.all([
-          cycle === 'year' ? [] : loadEntriesInRange(start, end),
-          loadReview(owner, cycle, start),
+        const [diary, weeklySummaries, review] = await Promise.all([
+          cycle === 'year' ? [] : loadEntriesInRange(start, end, 'review'),
           cycle === 'month' ? loadWeeklySummaries(owner, start, end) : [],
+          preserveEditor ? null : loadReview(owner, cycle, start),
         ]);
         if (!active) return;
+        setEntries(diary);
+        setWeekly(weeklySummaries);
+        setContextStatus('ready');
+        if (preserveEditor) return;
         const loadedAssessments = review?.assessments ?? [];
         const goalAssessments =
           cycle === 'year' && !review?.done
@@ -126,9 +132,6 @@ export function useReview({
             : loadedAssessments;
         if (!active) return;
         const loadedAnswers = review?.answers ?? [];
-        setEntries(diary);
-        setWeekly(weeklySummaries);
-
         setEditor({
           mode: review?.done ? 'reading' : 'writing',
           content: { answers: loadedAnswers, assessments: goalAssessments },
@@ -151,7 +154,9 @@ export function useReview({
         setStatus(archivedPeriod && !review?.done ? 'error' : 'ready');
       }
       void load().catch(() => {
-        if (active) setStatus('error');
+        if (!active) return;
+        if (preserveEditor) setContextStatus('error');
+        else setStatus('error');
       });
       return () => {
         active = false;
@@ -274,6 +279,7 @@ export function useReview({
       Alert.alert('회고를 한 줄 이상 적어 주세요.');
       return;
     }
+    editingKey.current = key;
     void write(async () => {
       try {
         await requireRecordConnection(owner);
@@ -288,7 +294,7 @@ export function useReview({
 
         if (!mounted.current) return;
         if (cycle === 'year') setDraftSaveFailed(false);
-        failedSaveKey.current = null;
+        editingKey.current = null;
         setEditor({
           mode: complete ? 'reading' : 'writing',
           content: { answers: draft, assessments: goalDraft },
@@ -306,7 +312,6 @@ export function useReview({
         }
       } catch {
         if (!mounted.current) return;
-        failedSaveKey.current = key;
         if (inAnnualFunnel) setDraftSaveFailed(true);
         Alert.alert('회고를 저장하지 못했어요. 다시 시도해 주세요.');
       }
@@ -353,13 +358,14 @@ export function useReview({
 
   function moveWeek(delta: 1 | -1) {
     if (pendingWrite.current) return;
-    failedSaveKey.current = null;
+    editingKey.current = null;
     setStatus('loading');
     setWeek((value) => value + delta);
   }
 
   function edit() {
     if (!reading || pendingWrite.current) return;
+    editingKey.current = key;
     setEditor({
       mode: 'editing',
       original: editor.content,
@@ -369,12 +375,13 @@ export function useReview({
 
   function cancelEdit() {
     if (editor.mode !== 'editing' || pendingWrite.current) return;
-    failedSaveKey.current = null;
+    editingKey.current = null;
     setEditor({ mode: 'reading', content: editor.original });
   }
 
   function changeContent(update: (current: Content) => Content) {
     if (pendingWrite.current) return;
+    editingKey.current = key;
     setEditor((current) =>
       current.mode === 'reading'
         ? current
@@ -405,6 +412,7 @@ export function useReview({
     start,
     end,
     online,
+    contextStatus,
     entries,
     weekly,
     status,

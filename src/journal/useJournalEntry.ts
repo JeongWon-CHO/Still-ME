@@ -84,10 +84,16 @@ export function useJournalEntry() {
         client.removeQueries({ queryKey, exact: true });
         client.setQueryData(queryKey, entry);
       },
-      loadEntriesInRange(start: string, end: string) {
+      loadEntriesInRange(start: string, end: string, source?: 'review') {
+        const queryKey = [...key, 'range', start, end];
+        if (source === 'review') {
+          // 탭 복귀 전의 요청을 재사용하지 않고 일기 화면의 조회는 유지한다.
+          queryKey.push(source);
+          client.removeQueries({ queryKey, exact: true });
+        }
         return client.fetchQuery({
           ...queryOptions,
-          queryKey: [...key, 'range', start, end],
+          queryKey,
           queryFn: ({ signal }) =>
             fetchJournalRange(userId, end, signal, start),
         });

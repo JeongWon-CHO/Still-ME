@@ -447,5 +447,89 @@ test('수정 저장 실패 후 탭 복귀 시 편집본을 보존하고 취소 �
   await render();
   focused = true;
   await render();
-  expect(range).toHaveBeenCalledTimes(2);
+  expect(range).toHaveBeenCalledTimes(3);
+});
+
+async function revisit() {
+  focused = false;
+  await render();
+  focused = true;
+  await render();
+}
+
+test.each(['주간', '월간'])(
+  '%s 미저장 답변은 탭 복귀 후에도 남고 자동 저장되지 않는다',
+  async (cycle) => {
+    await render();
+    await click(cycle + ' 회고 열기');
+    await click('입력');
+    await revisit();
+    expect(container.textContent).toContain('입력새 답변');
+    expect(await row()).toBeNull();
+  },
+);
+test('완료 회고 수정 중 복귀하면 편집본과 취소할 원본을 모두 유지한다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21',?,1,'[]',NULL)",
+    '["원본"]',
+  );
+  await render();
+  await click('주간 회고 열기');
+  await click('수정');
+  await click('입력원본');
+  await revisit();
+  expect(container.textContent).toContain('입력새 답변');
+  await click('취소');
+  expect(container.textContent).toContain('입력원본');
+});
+test('월간 저장 실패 후 복귀하면 수정 및 삭제된 일기와 주간 요약만 갱신한다', async () => {
+  range.mockResolvedValueOnce([
+    { date: '2026-12-01', body: '이전 일기' },
+    { date: '2026-12-02', body: '삭제된 일기' },
+  ]);
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21',?,1,'[]',NULL)",
+    '["이전 요약"]',
+  );
+  await render();
+  await click('월간 회고 열기');
+  await click('입력');
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('임시 저장');
+  await db.runAsync('UPDATE reviews SET answers=?', '["최신 요약"]');
+  range.mockResolvedValueOnce([{ date: '2026-12-01', body: '수정된 일기' }]);
+  await revisit();
+  expect(container.textContent).toContain('입력새 답변');
+  expect(container.textContent).toContain('수정된 일기');
+  expect(container.textContent).not.toContain('삭제된 일기');
+  expect(container.textContent).toContain('최신 요약');
+});
+
+test('참조 조회가 늦게 끝나도 복귀 후 추가 입력과 완료 결과를 덮어쓰지 않는다', async () => {
+  await render();
+  await click('월간 회고 열기');
+  await click('입력');
+  const pending = Promise.withResolvers();
+  range.mockReturnValueOnce(pending.promise);
+  await revisit();
+  await click('입력');
+  await click('회고 완료');
+  await act(async () =>
+    pending.resolve([{ date: '2026-12-01', body: '갱신된 일기' }]),
+  );
+  expect(container.textContent).toContain('갱신된 일기');
+  expect(container.textContent).toContain('수정');
+  expect(JSON.parse((await row()).answers)).toEqual(['새 답변', '새 답변']);
+});
+test('참조 조회 실패 시 이전 일기를 숨기고 작성과 저장을 허용한다', async () => {
+  range.mockResolvedValueOnce([{ date: '2026-12-01', body: '삭제된 일기' }]);
+  await render();
+  await click('주간 회고 열기');
+  await click('입력');
+  range.mockRejectedValueOnce(new Error('offline'));
+  await revisit();
+  expect(container.textContent).not.toContain('삭제된 일기');
+  expect(container.textContent).toContain('관련 기록을 불러오지 못했어요.');
+  await click('회고 저장');
+  expect((await row()).done).toBe(1);
 });

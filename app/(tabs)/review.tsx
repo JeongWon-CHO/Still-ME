@@ -168,6 +168,7 @@ function ReviewDetail({
     start,
     end,
     online,
+    contextStatus,
     entries,
     weekly,
     status,
@@ -383,10 +384,18 @@ function ReviewDetail({
           관련 일기
         </Text>
       )}
-      {entries.length === 0 && (
+      {contextStatus !== 'ready' ? (
         <Text style={[styles.muted, reviewStyles.emptyEntries]}>
-          이 기간의 일기가 없어요.
+          {contextStatus === 'loading'
+            ? '관련 기록을 불러오는 중이에요.'
+            : '관련 기록을 불러오지 못했어요.'}
         </Text>
+      ) : (
+        entries.length === 0 && (
+          <Text style={[styles.muted, reviewStyles.emptyEntries]}>
+            이 기간의 일기가 없어요.
+          </Text>
+        )
       )}
       {entries.map((entry) => (
         <View key={entry.date} style={styles.card}>
