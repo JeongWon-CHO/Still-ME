@@ -48,11 +48,7 @@ import {
   restoreGoalAssessments,
   type GoalAssessment,
 } from '../../src/goals/rules';
-import {
-  loadGoalYear,
-  loadSavedAssessments,
-  saveAnnualReview,
-} from '../../src/goals/storage';
+import { loadGoalYear } from '../../src/goals/storage';
 import { RecordCardHeader } from '../../src/RecordCardHeader';
 import {
   firstAnnualPage,
@@ -62,7 +58,15 @@ import {
 } from '../../src/review/annualSteps';
 import { reviewTitle, reviewTitles } from '../../src/review/labels';
 import { ReviewHome } from '../../src/review/ReviewHome';
-import { Entry, getDatabase, Review } from '../../src/store';
+import {
+  deleteReview,
+  ensureReviewStorageReady,
+  loadReview,
+  loadWeeklySummaries,
+  saveAnnualReview,
+  saveReview,
+} from '../../src/review/storage';
+import type { Entry } from '../../src/store';
 import {
   Button,
   color,
@@ -239,26 +243,15 @@ function ReviewDetail({
       async function load() {
         await pendingWrite.current;
         if (!active) return;
-        const db = await getDatabase();
-        const [diary, review, weeks, loadedAssessments] = await Promise.all([
+        await ensureReviewStorageReady();
+        if (!active) return;
+        const [diary, review, weeklySummaries] = await Promise.all([
           cycle === 'year' ? [] : loadEntriesInRange(start, end),
-          db.getFirstAsync<Review>(
-            'SELECT * FROM reviews WHERE owner = ? AND cycle = ? AND period = ?',
-            owner,
-            cycle,
-            start,
-          ),
-          cycle === 'month'
-            ? db.getAllAsync<Review>(
-                "SELECT * FROM reviews WHERE owner = ? AND cycle = 'week' AND period >= ? AND period < ? ORDER BY period DESC",
-                owner,
-                start,
-                end,
-              )
-            : [],
-          cycle === 'year' ? loadSavedAssessments(owner, start) : [],
+          loadReview(owner, cycle, start),
+          cycle === 'month' ? loadWeeklySummaries(owner, start, end) : [],
         ]);
         if (!active) return;
+        const loadedAssessments = review?.assessments ?? [];
         const goalAssessments =
           cycle === 'year' && !review?.done
             ? restoreGoalAssessments(
@@ -267,13 +260,7 @@ function ReviewDetail({
               )
             : loadedAssessments;
         if (!active) return;
-        const loadedAnswers = review
-          ? (JSON.parse(review.answers) as string[])
-          : [];
-        const weeklySummaries = weeks.map(({ period, answers }) => ({
-          period,
-          answer: (JSON.parse(answers) as string[])[0],
-        }));
+        const loadedAnswers = review?.answers ?? [];
         setEntries(diary);
         setWeekly(weeklySummaries);
         setAnswers(loadedAnswers);
@@ -283,7 +270,7 @@ function ReviewDetail({
         setDone(Boolean(review?.done));
         if (cycle === 'year') {
           const page = restoreAnnualPage(
-            review?.draft_step,
+            review?.draftStep,
             goalAssessments.map(({ id }) => id),
           );
           savedAnnualDraft.current = {
@@ -431,15 +418,7 @@ function ReviewDetail({
           setAssessments(goalDraft);
           setDraftSaveFailed(false);
         } else {
-          const db = await getDatabase();
-          await db.runAsync(
-            'INSERT OR REPLACE INTO reviews (owner, cycle, period, answers, done) VALUES (?, ?, ?, ?, ?)',
-            owner,
-            cycle,
-            start,
-            JSON.stringify(draft),
-            complete ? 1 : 0,
-          );
+          await saveReview(owner, cycle, start, draft, complete);
         }
         setAnswers(draft);
         setDone(complete);
@@ -474,13 +453,7 @@ function ReviewDetail({
                 [],
               )
             : [];
-        const db = await getDatabase();
-        await db.runAsync(
-          'DELETE FROM reviews WHERE owner = ? AND cycle = ? AND period = ?',
-          owner,
-          cycle,
-          start,
-        );
+        await deleteReview(owner, cycle, start);
         setAssessments(nextAssessments);
         const emptyAnswers: string[] = [];
         setAnswers(emptyAnswers);
