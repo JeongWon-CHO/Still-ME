@@ -5,11 +5,12 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Reviews from '../../app/(tabs)/review';
 import { reviewDb } from './reviewDb.mjs';
 
-let db, root, container, appState, focused;
+let today, account, db, root, container, appState, focused;
 const range = vi.fn();
+const connection = vi.fn();
 vi.mock('../../src/store', () => ({ getDatabase: async () => db }));
-vi.mock('../../src/auth/AccountScope', () => ({ useAccountId: () => 'me' }));
-vi.mock('../../src/useTodayDate', () => ({ useTodayDate: () => '2026-12-31' }));
+vi.mock('../../src/auth/AccountScope', () => ({ useAccountId: () => account }));
+vi.mock('../../src/useTodayDate', () => ({ useTodayDate: () => today }));
 vi.mock('../../src/journal/useJournalEntry', () => ({
   useJournalEntry: () => ({ loadEntriesInRange: range }),
 }));
@@ -92,21 +93,33 @@ vi.mock('../../src/RecordCardHeader', () => ({
 }));
 vi.mock('../../src/goals/GoalShortcut', () => ({ GoalShortcut: () => null }));
 vi.mock('../../src/goals/GoalAssessments', () => ({
-  GoalAssessments: ({ goals }) => goals.map((g) => g.note).join(),
+  GoalAssessments: ({ goals, onChange, reading }) =>
+    goals.map((g) => (
+      <button
+        key={g.id}
+        disabled={reading}
+        onClick={() => onChange(g.id, { note: '변경' })}
+      >
+        {g.note}
+      </button>
+    )),
 }));
 vi.mock('../../src/goals/RecordConnection', () => ({
   RecordConnection: ({ children }) => children,
   useRecordOnline: () => true,
-  requireRecordConnection: async () => {},
+  requireRecordConnection: (...args) => connection(...args),
 }));
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers();
   focused = true;
+  today = '2026-12-31';
+  account = 'me';
   db = reviewDb();
   container = document.createElement('div');
   root = createRoot(container);
+  connection.mockReset().mockResolvedValue(undefined);
   range.mockReset().mockResolvedValue([]);
 });
 afterEach(() => {
@@ -117,7 +130,7 @@ afterEach(() => {
 });
 const render = () =>
   act(async () => {
-    root.render(<Reviews />);
+    root.render(<Reviews key={account} />);
   });
 const click = (label) =>
   act(async () => {
@@ -279,4 +292,160 @@ test('연간 페이지 저장 실패 시 입력과 현재 단계를 유지하고
   });
   await click('다음');
   expect((await row()).draft_step).toBe('question:1');
+});
+
+test('저장 중 탭 복귀 후 실패해도 월간 입력을 유지하고 다시 저장한다', async () => {
+  await render();
+  await click('월간 회고 열기');
+  await click('입력');
+  const pending = Promise.withResolvers();
+  vi.spyOn(db, 'runAsync').mockReturnValueOnce(pending.promise);
+  await click('임시 저장');
+  focused = false;
+  await render();
+  focused = true;
+  await render();
+  await act(async () => pending.reject(new Error('disk')));
+  expect(container.textContent).toContain('입력새 답변');
+  await click('임시 저장');
+  expect((await row()).answers).toBe('["새 답변"]');
+});
+test.each(['성공', '실패'])(
+  '같은 주로 돌아온 뒤 첫 조회의 늦은 %s을 무시한다',
+  async (result) => {
+    const first = Promise.withResolvers();
+    range.mockReturnValueOnce(first.promise);
+    await render();
+    await click('주간 회고 열기');
+    await click('이전 주');
+    await click('다음 주');
+    await click('입력');
+    await act(async () =>
+      result === '성공' ? first.resolve([]) : first.reject(new Error('late')),
+    );
+    expect(container.textContent).toContain('입력새 답변');
+  },
+);
+test('계정 전환으로 탭이 다시 마운트되면 이전 조회 결과가 섞이지 않는다', async () => {
+  const first = Promise.withResolvers();
+  range.mockReturnValueOnce(first.promise);
+  await render();
+  await click('주간 회고 열기');
+  account = 'other';
+  await render();
+  await click('주간 회고 열기');
+  await click('입력');
+  await act(async () => first.resolve([]));
+  await click('회고 저장');
+  expect(await row()).toMatchObject({ owner: 'other', answers: '["새 답변"]' });
+});
+test('연간 수정 취소로 답변과 평가를 함께 복원하고 삭제 실패 후 재시도한다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','year','2026-01-01',?,1,?,NULL)",
+    '["원본"]',
+    '[{"id":"g","note":"평가"}]',
+  );
+  await render();
+  await click('2026년 연간 회고 열기');
+  await click('수정');
+  await click('입력원본');
+  await click('평가');
+  expect(container.textContent).toContain('변경');
+  await click('취소');
+  expect(container.textContent).toContain('입력원본');
+  expect(container.textContent).toContain('평가');
+  await click('삭제 요청');
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('삭제');
+  expect((await row()).done).toBe(1);
+  await click('삭제');
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect(await row()).toBeNull();
+  expect(container.textContent).toContain('다음');
+});
+
+test('탭 이탈 전 진입 요청이 복귀 후 선택한 회고를 바꾸지 않는다', async () => {
+  const pending = Promise.withResolvers();
+  connection.mockReturnValueOnce(pending.promise);
+  await render();
+  await click('주간 회고 열기');
+  focused = false;
+  await render();
+  focused = true;
+  await render();
+  await click('월간 회고 열기');
+  await act(async () => pending.resolve());
+  await click('입력');
+  await click('임시 저장');
+  expect((await row()).cycle).toBe('month');
+});
+test('같은 렌더에서 저장을 두 번 눌러도 한 번만 쓴다', async () => {
+  await render();
+  await click('주간 회고 열기');
+  await click('입력');
+  const writes = vi.spyOn(db, 'runAsync');
+  const button = [...container.querySelectorAll('button')].find(
+    (b) => b.textContent === '회고 저장',
+  );
+  await act(async () => {
+    button.click();
+    button.click();
+  });
+  expect(writes).toHaveBeenCalledTimes(1);
+});
+test('주간 저장 실패 후 다른 주로 이동하면 이전 입력을 가져오지 않는다', async () => {
+  await render();
+  await click('주간 회고 열기');
+  await click('입력');
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('회고 저장');
+  expect(container.textContent).toContain('입력새 답변');
+  await click('이전 주');
+  expect(container.textContent).not.toContain('입력새 답변');
+  expect(range).toHaveBeenCalledTimes(2);
+});
+
+test('연도가 바뀌어도 열어 둔 주간 회고는 처음 선택한 기간에 저장한다', async () => {
+  await render();
+  await click('주간 회고 열기');
+  await click('입력');
+  today = '2027-01-04';
+  await render();
+  await click('회고 저장');
+  expect((await row()).period).toBe('2026-12-21');
+});
+test('조회 중 닫은 회고의 실패는 새 상세 화면에 영향을 주지 않는다', async () => {
+  const first = Promise.withResolvers();
+  range.mockReturnValueOnce(first.promise);
+  await render();
+  await click('주간 회고 열기');
+  await click('회고 목록으로 돌아가기');
+  await click('월간 회고 열기');
+  await click('입력');
+  await act(async () => first.reject(new Error('late')));
+  expect(container.textContent).toContain('입력새 답변');
+});
+test('수정 저장 실패 후 탭 복귀 시 편집본을 보존하고 취소 시 원본으로 돌아간다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21',?,1,'[]',NULL)",
+    '["원본"]',
+  );
+  await render();
+  await click('주간 회고 열기');
+  await click('수정');
+  await click('입력원본');
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('수정 저장');
+  focused = false;
+  await render();
+  focused = true;
+  await render();
+  expect(container.textContent).toContain('입력새 답변');
+  await click('취소');
+  expect(container.textContent).toContain('입력원본');
+  focused = false;
+  await render();
+  focused = true;
+  await render();
+  expect(range).toHaveBeenCalledTimes(2);
 });
