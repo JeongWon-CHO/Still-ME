@@ -521,6 +521,7 @@ vi.mock('../../src/journal/journalPhotoStorage', () => ({
 }));
 vi.mock('../../src/journal/journalApi', () => ({
   fetchPastJournalEntries: api.fetchPast,
+  fetchJournalRange: api.loadEntriesInRange,
   fetchJournalEntry: api.fetchEntry,
 }));
 
@@ -877,5 +878,33 @@ test('a pending preference on refocus cannot expose or advance the previous curs
   expect(today.pastStatus).toBe('ready');
   expect(today.past).toEqual([]);
   expect(api.fetchPast).toHaveBeenCalledTimes(2);
+  client.clear();
+});
+
+test('회고 재조회는 이전 요청을 교체하고 같은 기간의 일기 화면 요청은 유지한다', async () => {
+  let journal;
+  const { client, Connected } = await connectedToday(function Reader() {
+    journal = api.useJournalEntry();
+    return null;
+  });
+  await render(Connected);
+  const old = Promise.withResolvers();
+  const calendar = Promise.withResolvers();
+  api.loadEntriesInRange
+    .mockReturnValueOnce(calendar.promise)
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce([second]);
+  const dates = ['2026-12-01', '2027-01-01'];
+  const original = journal.loadEntriesInRange(...dates);
+  const stale = journal
+    .loadEntriesInRange(...dates, 'review')
+    .catch(() => null);
+  expect(await journal.loadEntriesInRange(...dates, 'review')).toEqual([
+    second,
+  ]);
+  old.resolve([first]);
+  calendar.resolve([first]);
+  expect(await stale).toBeNull();
+  expect(await original).toEqual([first]);
   client.clear();
 });

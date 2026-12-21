@@ -1,11 +1,9 @@
-import { useJournalEntry } from '../../src/journal/useJournalEntry';
 import { useFocusEffect } from 'expo-router';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import {
   type ComponentRef,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,9 +11,7 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  AppState,
   BackHandler,
-  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -29,44 +25,19 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../../src/AppHeader';
 import { useAccountId } from '../../src/auth/AccountScope';
-import {
-  Cycle,
-  dateLabel,
-  fromKey,
-  offsetDay,
-  reviewEnd,
-  reviewPeriod,
-} from '../../src/dates';
+import { Cycle, dateLabel, fromKey } from '../../src/dates';
 import { Dialog } from '../../src/Dialog';
 import { GoalAssessments } from '../../src/goals/GoalAssessments';
 import {
   RecordConnection,
   requireRecordConnection,
-  useRecordOnline,
 } from '../../src/goals/RecordConnection';
-import {
-  restoreGoalAssessments,
-  type GoalAssessment,
-} from '../../src/goals/rules';
-import { loadGoalYear } from '../../src/goals/storage';
+import type { GoalAssessment } from '../../src/goals/rules';
 import { RecordCardHeader } from '../../src/RecordCardHeader';
-import {
-  firstAnnualPage,
-  getAnnualSections,
-  restoreAnnualPage,
-  type AnnualPageId,
-} from '../../src/review/annualSteps';
+import { getAnnualSections } from '../../src/review/annualSteps';
 import { reviewTitle, reviewTitles } from '../../src/review/labels';
 import { ReviewHome } from '../../src/review/ReviewHome';
-import {
-  deleteReview,
-  ensureReviewStorageReady,
-  loadReview,
-  loadWeeklySummaries,
-  saveAnnualReview,
-  saveReview,
-} from '../../src/review/storage';
-import type { Entry } from '../../src/store';
+import { useReview } from '../../src/review/useReview';
 import {
   Button,
   color,
@@ -91,12 +62,6 @@ const yearly = [
 ];
 const completionMessage = '회고를 완료했어요.';
 
-type AnnualDraft = {
-  page: AnnualPageId;
-  answers: string[];
-  assessments: GoalAssessment[];
-};
-
 export default function Reviews() {
   const todayKey = useTodayDate();
   const today = useMemo(() => fromKey(todayKey), [todayKey]);
@@ -108,18 +73,29 @@ export default function Reviews() {
   const close = useCallback(() => setSelection(undefined), []);
   const userId = useAccountId();
   const owner = userId;
-  const opening = useRef(false);
+  const opening = useRef<symbol | null>(null);
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        opening.current = null;
+      },
+      [],
+    ),
+  );
 
   async function open(cycle: Cycle, period?: string) {
     if (opening.current) return;
-    opening.current = true;
+    const request = Symbol();
+    opening.current = request;
     try {
       await requireRecordConnection(userId);
+      if (opening.current !== request) return;
       setSelection({ cycle, period, openedOn: today });
     } catch {
+      if (opening.current !== request) return;
       Alert.alert('인터넷 연결을 확인해 주세요.');
     } finally {
-      opening.current = false;
+      if (opening.current === request) opening.current = null;
     }
   }
 
@@ -178,40 +154,46 @@ function ReviewDetail({
   today: Date;
   onClose: () => void;
 }) {
-  const { loadEntriesInRange } = useJournalEntry();
-  const userId = useAccountId();
-  const owner = userId;
-  const online = useRecordOnline();
-  const [week, setWeek] = useState(0);
-  const [answers, setAnswers] = useState<string[]>([]);
-  const [editAnswers, setEditAnswers] = useState<string[] | null>(null);
-  const [assessments, setAssessments] = useState<GoalAssessment[]>([]);
-  const [editAssessments, setEditAssessments] = useState<GoalAssessment[]>([]);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [weekly, setWeekly] = useState<
-    { period: string; answer: string | undefined }[]
-  >([]);
-  const [done, setDone] = useState(false);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
-    'loading',
-  );
-  const [busy, setBusy] = useState(false);
-  const [showCompletionToast, setShowCompletionToast] = useState(false);
   const toastBottom = useTabContentBottomPadding() - 48;
-  const pendingWrite = useRef<Promise<void> | null>(null);
-  const [annualPage, setAnnualPage] = useState<AnnualPageId>(firstAnnualPage);
-  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
-  const savedAnnualDraft = useRef<AnnualDraft | null>(null);
-  const annualDraftWrite = useRef<Promise<void> | null>(null);
-  const annualDraftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
-  const [deleteStatus, setDeleteStatus] = useState<'confirm' | 'error'>();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const diaryListY = useRef<number | null>(null);
 
-  const reading = done && editAnswers === null;
-  const inAnnualFunnel = cycle === 'year' && !done && status === 'ready';
+  const scrollToTop = useCallback(
+    () => scroll.current?.scrollTo({ y: 0, animated: false }),
+    [],
+  );
+  const {
+    week,
+    moveWeek,
+    start,
+    end,
+    online,
+    contextStatus,
+    entries,
+    weekly,
+    status,
+    busy,
+    reading,
+    done,
+    inAnnualFunnel,
+    original,
+    content,
+    edit,
+    cancelEdit,
+    changeAnswer,
+    changeAssessment,
+    save,
+    remove,
+    deleteStatus,
+    setDeleteStatus,
+    annualPage,
+    leaveOrMove,
+    autoSaveAnnualDraft,
+    draftSaveFailed,
+    showCompletionToast,
+    setShowCompletionToast,
+  } = useReview({ cycle, archivedPeriod, today, onClose, scrollToTop });
+  const { answers: draft, assessments: goalDraft } = content;
   const contextBelow = Boolean(archivedPeriod) || cycle === 'month';
 
   useEffect(() => {
@@ -223,162 +205,7 @@ function ReviewDetail({
     }
     const timeout = setTimeout(() => setShowCompletionToast(false), 3000);
     return () => clearTimeout(timeout);
-  }, [showCompletionToast]);
-
-  const { start, end } = archivedPeriod
-    ? { start: archivedPeriod, end: reviewEnd(archivedPeriod, cycle) }
-    : reviewPeriod(
-        cycle === 'week' ? offsetDay(today, -7 * week) : today,
-        cycle,
-      );
-
-  const annualLoadKey = useRef<string | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      const key = `${owner}:${start}`;
-      if (cycle === 'year' && annualLoadKey.current === key) return;
-      let active = true;
-      setShowCompletionToast(false);
-      setStatus('loading');
-      async function load() {
-        await pendingWrite.current;
-        if (!active) return;
-        await ensureReviewStorageReady();
-        if (!active) return;
-        const [diary, review, weeklySummaries] = await Promise.all([
-          cycle === 'year' ? [] : loadEntriesInRange(start, end),
-          loadReview(owner, cycle, start),
-          cycle === 'month' ? loadWeeklySummaries(owner, start, end) : [],
-        ]);
-        if (!active) return;
-        const loadedAssessments = review?.assessments ?? [];
-        const goalAssessments =
-          cycle === 'year' && !review?.done
-            ? restoreGoalAssessments(
-                (await loadGoalYear(owner, Number(start.slice(0, 4)))).goals,
-                loadedAssessments,
-              )
-            : loadedAssessments;
-        if (!active) return;
-        const loadedAnswers = review?.answers ?? [];
-        setEntries(diary);
-        setWeekly(weeklySummaries);
-        setAnswers(loadedAnswers);
-        setEditAnswers(null);
-        setAssessments(goalAssessments);
-        setDeleteStatus(undefined);
-        setDone(Boolean(review?.done));
-        if (cycle === 'year') {
-          const page = restoreAnnualPage(
-            review?.draftStep,
-            goalAssessments.map(({ id }) => id),
-          );
-          savedAnnualDraft.current = {
-            page,
-            answers: loadedAnswers,
-            assessments: goalAssessments,
-          };
-          setAnnualPage(page);
-          setDraftSaveFailed(false);
-          annualLoadKey.current = key;
-        }
-        setStatus(archivedPeriod && !review?.done ? 'error' : 'ready');
-      }
-      void load().catch(() => {
-        if (active) setStatus('error');
-      });
-      return () => {
-        active = false;
-      };
-    }, [archivedPeriod, cycle, start, end, loadEntriesInRange, owner]),
-  );
-
-  const write = useCallback(async (operation: () => Promise<void>) => {
-    if (pendingWrite.current) return;
-    setBusy(true);
-    pendingWrite.current = Promise.resolve().then(operation);
-    try {
-      await pendingWrite.current;
-    } finally {
-      pendingWrite.current = null;
-      setBusy(false);
-    }
-  }, []);
-
-  const persistAnnualDraft = useCallback(
-    (page: AnnualPageId) => {
-      const previousWrite = annualDraftWrite.current;
-      const operation = async () => {
-        await previousWrite?.catch(() => undefined);
-        const saved = savedAnnualDraft.current;
-        if (
-          saved?.page === page &&
-          saved.answers === answers &&
-          saved.assessments === assessments
-        )
-          return;
-        await requireRecordConnection(userId);
-        await saveAnnualReview(owner, start, answers, assessments, page);
-        savedAnnualDraft.current = { page, answers, assessments };
-      };
-      const pending = operation().finally(() => {
-        if (annualDraftWrite.current === pending)
-          annualDraftWrite.current = null;
-      });
-      annualDraftWrite.current = pending;
-      return pending;
-    },
-    [answers, assessments, owner, start, userId],
-  );
-
-  const autoSaveAnnualDraft = useCallback(() => {
-    if (!online || pendingWrite.current) return;
-    void persistAnnualDraft(annualPage).then(
-      () => setDraftSaveFailed(false),
-      () => setDraftSaveFailed(true),
-    );
-  }, [annualPage, online, persistAnnualDraft]);
-
-  useLayoutEffect(() => {
-    if (!inAnnualFunnel) return;
-    const timer = setTimeout(autoSaveAnnualDraft, 400);
-    annualDraftTimer.current = timer;
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'background') autoSaveAnnualDraft();
-    });
-    return () => {
-      clearTimeout(timer);
-      subscription.remove();
-    };
-  }, [autoSaveAnnualDraft, inAnnualFunnel]);
-
-  const leaveOrMove = useCallback(
-    (nextPage?: AnnualPageId) => {
-      if (pendingWrite.current) return;
-      if (!inAnnualFunnel) {
-        onClose();
-        return;
-      }
-      Keyboard.dismiss();
-      clearTimeout(annualDraftTimer.current);
-      void write(async () => {
-        try {
-          await persistAnnualDraft(nextPage ?? annualPage);
-          setDraftSaveFailed(false);
-          if (nextPage) {
-            setAnnualPage(nextPage);
-            scroll.current?.scrollTo({ y: 0, animated: false });
-          } else {
-            onClose();
-          }
-        } catch {
-          setDraftSaveFailed(true);
-          Alert.alert('회고를 저장하지 못했어요. 다시 시도해 주세요.');
-        }
-      });
-    },
-    [annualPage, inAnnualFunnel, onClose, persistAnnualDraft, write],
-  );
+  }, [showCompletionToast, setShowCompletionToast]);
 
   useFocusEffect(
     useCallback(() => {
@@ -392,98 +219,6 @@ function ReviewDetail({
       return () => subscription.remove();
     }, [leaveOrMove]),
   );
-
-  function save(complete: boolean) {
-    if (pendingWrite.current || !online) return;
-    if (inAnnualFunnel) clearTimeout(annualDraftTimer.current);
-    const draft = editAnswers ?? answers;
-    const goalDraft = (
-      editAnswers === null ? assessments : editAssessments
-    ).map((goal) => ({ ...goal, note: goal.note.trim() }));
-    if (complete && !draft.some((answer) => answer?.trim())) {
-      if (inAnnualFunnel) {
-        Keyboard.dismiss();
-        setAnnualPage(firstAnnualPage);
-        scroll.current?.scrollTo({ y: 0, animated: false });
-      }
-      Alert.alert('회고를 한 줄 이상 적어 주세요.');
-      return;
-    }
-    void write(async () => {
-      try {
-        await requireRecordConnection(userId);
-        if (cycle === 'year') {
-          await annualDraftWrite.current?.catch(() => undefined);
-          await saveAnnualReview(owner, start, draft, goalDraft, null);
-          setAssessments(goalDraft);
-          setDraftSaveFailed(false);
-        } else {
-          await saveReview(owner, cycle, start, draft, complete);
-        }
-        setAnswers(draft);
-        setDone(complete);
-        setEditAnswers(null);
-        if (inAnnualFunnel) {
-          scroll.current?.scrollTo({ y: 0, animated: false });
-        }
-        if (editAnswers === null) {
-          if (complete) {
-            Keyboard.dismiss();
-            setShowCompletionToast(true);
-          } else {
-            Alert.alert('임시 저장했어요.');
-          }
-        }
-      } catch {
-        if (inAnnualFunnel) setDraftSaveFailed(true);
-        Alert.alert('회고를 저장하지 못했어요. 다시 시도해 주세요.');
-      }
-    });
-  }
-
-  function remove() {
-    if (!deleteStatus || !online) return;
-    void write(async () => {
-      try {
-        await requireRecordConnection(userId);
-        const nextAssessments =
-          cycle === 'year' && !archivedPeriod
-            ? restoreGoalAssessments(
-                (await loadGoalYear(owner, Number(start.slice(0, 4)))).goals,
-                [],
-              )
-            : [];
-        await deleteReview(owner, cycle, start);
-        setAssessments(nextAssessments);
-        const emptyAnswers: string[] = [];
-        setAnswers(emptyAnswers);
-        if (cycle === 'year') {
-          savedAnnualDraft.current = {
-            page: firstAnnualPage,
-            answers: emptyAnswers,
-            assessments: nextAssessments,
-          };
-          setAnnualPage(firstAnnualPage);
-          setDraftSaveFailed(false);
-        }
-        setDone(false);
-        setDeleteStatus(undefined);
-        if (archivedPeriod) onClose();
-      } catch {
-        setDeleteStatus('error');
-      }
-    });
-  }
-
-  function changeAnswer(index: number, value: string) {
-    if (pendingWrite.current) return;
-    const update = editAnswers === null ? setAnswers : setEditAnswers;
-    update((current: string[] | null) => {
-      const next = [...(current ?? [])];
-      next[index] = value;
-      return next;
-    });
-  }
 
   const title = reviewTitle(cycle, start, end);
   const showMonthOutsideCard = status !== 'ready' || !done;
@@ -525,32 +260,21 @@ function ReviewDetail({
             '안녕, ' + (Number(start.slice(0, 4)) + 1) + '년의 나야.',
           ]
         : [];
-  const draft = editAnswers ?? answers;
   const fields = prompts.map((prompt, index) => ({
     prompt,
     prefix: cycle === 'week' ? '' : `Q${index + 1}. `,
     index,
-    answered: Boolean(answers[index]?.trim()),
+    answered: Boolean(original.answers[index]?.trim()),
   }));
   const answeredFields = fields.filter(({ answered }) => answered);
   const unansweredFields = fields.filter(({ answered }) => !answered);
-  const goalDraft = editAnswers === null ? assessments : editAssessments;
   const renderGoalAssessments = (goals: GoalAssessment[]) => (
     <GoalAssessments
       goals={goals}
       reading={reading}
       busy={busy}
       inFunnel={inAnnualFunnel}
-      onChange={(id, change) => {
-        if (pendingWrite.current || !online) return;
-        const update =
-          editAnswers === null ? setAssessments : setEditAssessments;
-        update((previous) =>
-          previous.map((goal) =>
-            goal.id === id ? { ...goal, ...change } : goal,
-          ),
-        );
-      }}
+      onChange={changeAssessment}
     />
   );
   const annualSections = getAnnualSections(goalDraft.map(({ id }) => id));
@@ -660,10 +384,18 @@ function ReviewDetail({
           관련 일기
         </Text>
       )}
-      {entries.length === 0 && (
+      {contextStatus !== 'ready' ? (
         <Text style={[styles.muted, reviewStyles.emptyEntries]}>
-          이 기간의 일기가 없어요.
+          {contextStatus === 'loading'
+            ? '관련 기록을 불러오는 중이에요.'
+            : '관련 기록을 불러오지 못했어요.'}
         </Text>
+      ) : (
+        entries.length === 0 && (
+          <Text style={[styles.muted, reviewStyles.emptyEntries]}>
+            이 기간의 일기가 없어요.
+          </Text>
+        )
       )}
       {entries.map((entry) => (
         <View key={entry.date} style={styles.card}>
@@ -709,10 +441,7 @@ function ReviewDetail({
                 accessibilityLabel="이전 주"
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}
-                onPress={() => {
-                  setStatus('loading');
-                  setWeek((value) => value + 1);
-                }}
+                onPress={() => moveWeek(1)}
                 style={({ pressed }) => [
                   reviewStyles.arrow,
                   (busy || pressed) && reviewStyles.pressed,
@@ -725,10 +454,7 @@ function ReviewDetail({
                 accessibilityLabel="다음 주"
                 accessibilityState={{ disabled: busy || week === 0 }}
                 disabled={busy || week === 0}
-                onPress={() => {
-                  setStatus('loading');
-                  setWeek((value) => value - 1);
-                }}
+                onPress={() => moveWeek(-1)}
                 style={({ pressed }) => [
                   reviewStyles.arrow,
                   (busy || week === 0) && reviewStyles.disabled,
@@ -793,10 +519,7 @@ function ReviewDetail({
                 compact
                 busy={busy}
                 hideActions={!reading}
-                onEdit={() => {
-                  setEditAnswers(answers);
-                  setEditAssessments(assessments);
-                }}
+                onEdit={edit}
                 onDelete={() => setDeleteStatus('confirm')}
               />
               {cycle === 'year' ? (
@@ -931,11 +654,7 @@ function ReviewDetail({
             >
               {done ? (
                 <>
-                  <Button
-                    label="취소"
-                    disabled={busy}
-                    onPress={() => setEditAnswers(null)}
-                  />
+                  <Button label="취소" disabled={busy} onPress={cancelEdit} />
                   <Button
                     label="수정 저장"
                     primary
