@@ -1,6 +1,5 @@
-import type { AnnualPageId } from '../review/annualSteps';
 import { getDatabase } from '../store';
-import type { Goal, GoalAssessment } from './rules';
+import type { Goal } from './rules';
 
 export type GoalYear = {
   goals: Goal[];
@@ -43,41 +42,5 @@ export async function saveGoalYear(
     owner,
     year,
     JSON.stringify(data),
-  );
-}
-
-export async function loadSavedAssessments(owner: string, period: string) {
-  const db = await getDatabase();
-  const row = await db.getFirstAsync<{ data: string }>(
-    "SELECT goal_assessments AS data FROM reviews WHERE owner = ? AND cycle = 'year' AND period = ?",
-    owner,
-    period,
-  );
-  return row?.data ? (JSON.parse(row.data) as GoalAssessment[]) : [];
-}
-
-export async function saveAnnualReview(
-  owner: string,
-  period: string,
-  answers: string[],
-  assessments: GoalAssessment[],
-  draftStep: AnnualPageId | null,
-) {
-  const db = await getDatabase();
-  await db.runAsync(
-    `INSERT INTO reviews (owner, cycle, period, answers, done, goal_assessments, draft_step)
-     VALUES (?, 'year', ?, ?, ?, ?, ?)
-     ON CONFLICT (owner, cycle, period) DO UPDATE SET
-       answers = excluded.answers,
-       done = excluded.done,
-       goal_assessments = excluded.goal_assessments,
-       draft_step = excluded.draft_step
-     WHERE reviews.done = 0 OR excluded.done = 1`,
-    owner,
-    period,
-    JSON.stringify(answers),
-    draftStep === null ? 1 : 0,
-    JSON.stringify(assessments),
-    draftStep,
   );
 }

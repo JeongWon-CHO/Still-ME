@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Cycle, reviewEnd, reviewPeriod } from '../dates';
 import { GoalShortcut } from '../goals/GoalShortcut';
 import { useRecordOnline } from '../goals/RecordConnection';
-import { loadCompletedReviews } from '../store';
+import { loadCompletedReviews } from './storage';
 import { Button, color, styles, Text, useTabContentBottomPadding } from '../ui';
 import { reviewTitle, reviewTitles } from './labels';
 
@@ -67,9 +67,7 @@ export function ReviewHome({ owner, today, visible, onOpen }: Props) {
           cycle,
           period,
           end: reviewEnd(period, cycle),
-          preview: (JSON.parse(answers) as (string | null)[])
-            .find((answer) => answer?.trim())
-            ?.trim(),
+          preview: answers.find((answer) => answer?.trim())?.trim(),
         }));
         items.sort(
           (a, b) =>

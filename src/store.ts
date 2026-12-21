@@ -1,4 +1,3 @@
-import type { Cycle } from './dates';
 import { openEncryptedDatabase } from './encryptedDatabase';
 import type { EntryPhoto } from './journal/entryPhotos';
 
@@ -10,21 +9,6 @@ export type Entry = {
   photoRatio?: number;
 };
 export type EntryWithPhotos = Entry & { photos: EntryPhoto[] };
-export type Review = {
-  cycle: Cycle;
-  period: string;
-  answers: string;
-  done: number;
-  draft_step: string | null;
-};
-
-export async function loadCompletedReviews(owner: string) {
-  const db = await getDatabase();
-  return db.getAllAsync<Pick<Review, 'cycle' | 'period' | 'answers'>>(
-    'SELECT cycle, period, answers FROM reviews WHERE owner = ? AND done = 1',
-    owner,
-  );
-}
 
 async function openDiary() {
   const db = await openEncryptedDatabase('still-me.db', 'diary-db-key');
