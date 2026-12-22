@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Reviews from '../../app/(tabs)/review';
 import { reviewDb } from './reviewDb.mjs';
 
-let today, account, db, root, container, appState, focused;
+let online, input, today, account, db, root, container, appState, focused;
 const range = vi.fn();
 const connection = vi.fn();
 vi.mock('../../src/store', () => ({ getDatabase: async () => db }));
@@ -76,7 +76,7 @@ vi.mock('../../src/ui', () => ({
     </button>
   ),
   TextInput: ({ value, editable, onChangeText }) => (
-    <button disabled={!editable} onClick={() => onChangeText('새 답변')}>
+    <button disabled={!editable} onClick={() => onChangeText(input)}>
       입력{value}
     </button>
   ),
@@ -106,7 +106,7 @@ vi.mock('../../src/goals/GoalAssessments', () => ({
 }));
 vi.mock('../../src/goals/RecordConnection', () => ({
   RecordConnection: ({ children }) => children,
-  useRecordOnline: () => true,
+  useRecordOnline: () => online,
   requireRecordConnection: (...args) => connection(...args),
 }));
 
@@ -114,6 +114,8 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers();
   focused = true;
+  online = true;
+  input = '새 답변';
   today = '2026-12-31';
   account = 'me';
   db = reviewDb();
@@ -532,4 +534,174 @@ test('참조 조회 실패 시 이전 일기를 숨기고 작성과 저장을 �
   expect(container.textContent).toContain('관련 기록을 불러오지 못했어요.');
   await click('회고 저장');
   expect((await row()).done).toBe(1);
+});
+
+const tick = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+async function annual(last = false) {
+  if (last)
+    await db.runAsync(
+      "INSERT INTO reviews VALUES ('me','year','2026-01-01','[]',0,'[]','question:8')",
+    );
+  await render();
+  await click('2026년 연간 회고 열기');
+  await click('입력');
+}
+
+test('완료 실패 후 다시 시도는 임시 저장 대신 완료를 실행한다', async () => {
+  await annual(true);
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('회고 완료');
+  await click('다시 시도');
+  expect(await row()).toMatchObject({ done: 1, draft_step: null });
+});
+test('연결 확인 중 계정이 바뀌면 이전 자동저장을 시작하지 않는다', async () => {
+  await annual();
+  const pending = Promise.withResolvers();
+  connection.mockReturnValueOnce(pending.promise);
+  await tick(400);
+  account = 'other';
+  await render();
+  await act(async () => pending.resolve());
+  expect(await row()).toBeNull();
+});
+test('연속 입력 후 백그라운드 저장 실패를 기존 타이머가 재시도하지 않는다', async () => {
+  await annual();
+  await tick(300);
+  input = '최신';
+  await click('입력새 답변');
+  await tick(100);
+  expect(await row()).toBeNull();
+  const writes = vi
+    .spyOn(db, 'runAsync')
+    .mockRejectedValueOnce(new Error('disk'));
+  await act(async () => appState('background'));
+  await tick(400);
+  expect(writes).toHaveBeenCalledTimes(1);
+  await click('다시 시도');
+  expect((await row()).answers).toBe('["최신"]');
+});
+test.each([true, false])(
+  '자동저장 A와 B를 순차 실행하고 마지막 결과만 표시한다 (A 성공 %s)',
+  async (success) => {
+    await annual();
+    const pending = Promise.withResolvers();
+    const run = db.runAsync;
+    const writes = vi
+      .spyOn(db, 'runAsync')
+      .mockImplementationOnce(async (...args) => {
+        await pending.promise;
+        return run(...args);
+      });
+    if (success) writes.mockRejectedValueOnce(new Error('B'));
+    await tick(400);
+    input = '최신';
+    await click('입력새 답변');
+    await tick(400);
+    expect(writes).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      success ? pending.resolve() : pending.reject(new Error('A')),
+    );
+    expect(container.textContent).toContain('입력최신');
+    if (success) {
+      expect((await row()).answers).toBe('["새 답변"]');
+      await click('다시 시도');
+    }
+    expect((await row()).answers).toBe('["최신"]');
+    expect(container.textContent).not.toContain('다시 시도');
+  },
+);
+test('연결 복구 후 미저장 답변을 한 번 저장한다', async () => {
+  await annual();
+  online = false;
+  await render();
+  await tick(500);
+  expect(await row()).toBeNull();
+  online = true;
+  await render();
+  await tick(400);
+  expect((await row()).answers).toBe('["새 답변"]');
+});
+
+test('완료 실패 뒤 입력을 고쳐 자동저장해도 다시 시도는 최신 답변을 완료한다', async () => {
+  await annual(true);
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('회고 완료');
+  input = '최신';
+  await click('입력새 답변');
+  await tick(400);
+  expect((await row()).done).toBe(0);
+  expect(container.textContent).toContain('회고를 완료하지 못했어요.');
+  await click('다시 시도');
+  expect((await row()).done).toBe(1);
+  expect(JSON.parse((await row()).answers)[8]).toBe('최신');
+});
+test('자동저장 대기 중 완료하면 최신 내용만 쓰고 삭제 뒤 빈 회고가 다시 생기지 않는다', async () => {
+  await annual(true);
+  const writes = vi.spyOn(db, 'runAsync');
+  await click('회고 완료');
+  await tick(500);
+  expect(writes).toHaveBeenCalledTimes(1);
+  expect((await row()).done).toBe(1);
+  await click('수정');
+  await click('입력새 답변');
+  await tick(500);
+  expect(writes).toHaveBeenCalledTimes(1);
+  await click('취소');
+  await click('삭제 요청');
+  await click('삭제');
+  await tick(500);
+  expect(await row()).toBeNull();
+});
+test('종료 전 저장 실패는 입력을 유지하고 종료 재시도 성공 후에만 닫는다', async () => {
+  await annual();
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('회고 목록으로 돌아가기');
+  expect(container.textContent).toContain('입력새 답변');
+  await click('회고 목록으로 돌아가기');
+  expect(container.textContent).not.toContain('입력새 답변');
+  expect((await row()).answers).toBe('["새 답변"]');
+});
+test('복원한 목표 페이지에서 평가만 수정해도 자동저장한다', async () => {
+  const goal = {
+    id: 'g',
+    title: '걷기',
+    originalTitle: '걷기',
+    dropped: false,
+    criterion: { kind: 'once' },
+  };
+  await db.runAsync(
+    'INSERT INTO yearly_goals VALUES (?,?,?)',
+    'me',
+    2026,
+    JSON.stringify({ goals: [goal] }),
+  );
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','year','2026-01-01','[]',0,?,'goal:g')",
+    JSON.stringify([{ ...goal, note: '평가' }]),
+  );
+  const writes = vi.spyOn(db, 'runAsync');
+  await render();
+  await click('2026년 연간 회고 열기');
+  await tick(400);
+  expect(writes).not.toHaveBeenCalled();
+  await click('평가');
+  await tick(400);
+  expect(JSON.parse((await row()).goal_assessments)[0].note).toBe('변경');
+  expect((await row()).draft_step).toBe('goal:g');
+});
+test('이전 자동저장 실패가 대기 중인 최신 요청의 실패로 표시되지 않는다', async () => {
+  await annual();
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  connection
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise);
+  await tick(400);
+  input = '수정';
+  await click('입력새 답변');
+  await tick(400);
+  await act(async () => first.reject(new Error('old')));
+  expect(container.textContent).not.toContain('다시 시도');
+  await act(async () => second.resolve());
+  expect((await row()).answers).toBe('["수정"]');
 });
