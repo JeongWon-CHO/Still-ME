@@ -6,6 +6,7 @@ import Reviews from '../../app/(tabs)/review';
 import { reviewDb, sampleAssessment } from './reviewDb.mjs';
 
 let online, input, today, account, db, root, container, appState, focused;
+const scrollTo = vi.fn();
 const range = vi.fn();
 const connection = vi.fn();
 vi.mock('../../src/store', () => ({ getDatabase: async () => db }));
@@ -37,7 +38,12 @@ vi.mock('react-native', () => ({
   },
   BackHandler: { addEventListener: () => ({ remove: () => {} }) },
   StyleSheet: { create: (s) => s },
-  View: ({ children }) => children,
+  View: function View({ children, onLayout }) {
+    React.useLayoutEffect(() => {
+      onLayout?.({ nativeEvent: { layout: { y: 240 } } });
+    }, [onLayout]);
+    return children;
+  },
   Text: 'span',
   Modal: ({ children }) => children,
   KeyboardAvoidingView: ({ children }) => children,
@@ -76,7 +82,10 @@ vi.mock('lucide-react-native', () => ({
 }));
 vi.mock('../../src/ui', () => ({
   Text: 'span',
-  Page: ({ children }) => children,
+  Page: function Page({ children, scrollRef }) {
+    React.useImperativeHandle(scrollRef, () => ({ scrollTo }), []);
+    return children;
+  },
   color: {},
   styles: { content: {} },
   useTabContentBottomPadding: () => 0,
@@ -132,6 +141,7 @@ beforeEach(() => {
   container = document.createElement('div');
   root = createRoot(container);
   connection.mockReset().mockResolvedValue(undefined);
+  scrollTo.mockClear();
   range.mockReset().mockResolvedValue([]);
 });
 afterEach(() => {
@@ -153,6 +163,31 @@ const click = (label) =>
     button.click();
   });
 const row = () => db.getFirstAsync('SELECT * FROM reviews');
+
+test('주간 관련 일기는 일반 상세에서는 답변 앞에, 보관함에서는 뒤에 표시한다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21','[\"주간 답변\"]',1,'[]',NULL)",
+  );
+  range.mockResolvedValue([{ date: '2026-12-22', body: '주간 일기' }]);
+  await render();
+  await click('주간 회고 열기');
+  expect(container.textContent).toMatch(/주간 일기.*입력주간 답변/);
+  await click('회고 목록으로 돌아가기');
+  const item = [...container.querySelectorAll('button')].find((button) =>
+    button.textContent.includes('주간 답변'),
+  );
+  await act(async () => item.click());
+  expect(container.textContent).toMatch(/입력주간 답변.*관련 일기.*주간 일기/);
+});
+
+test('월간 관련 일기는 완료 버튼 아래에 표시하고 측정 위치로 이동한다', async () => {
+  range.mockResolvedValue([{ date: '2026-12-01', body: '월간 일기' }]);
+  await render();
+  await click('월간 회고 열기');
+  expect(container.textContent).toMatch(/회고 완료.*관련 일기.*월간 일기/);
+  await click('관련 일기 보기');
+  expect(scrollTo).toHaveBeenCalledWith({ y: 228, animated: true });
+});
 
 test('이전 주로 이동한 후 도착한 응답은 현재 입력과 저장 기간을 바꾸지 않는다', async () => {
   const slow = Promise.withResolvers();
@@ -510,7 +545,14 @@ test('월간 저장 실패 후 복귀하면 수정 및 삭제된 일기와 주�
   await click('임시 저장');
   await db.runAsync('UPDATE reviews SET answers=?', '["최신 요약"]');
   range.mockResolvedValueOnce([{ date: '2026-12-01', body: '수정된 일기' }]);
+  const answerInput = () =>
+    [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === '입력새 답변',
+    );
+  const before = answerInput();
+  expect(before).toBeDefined();
   await revisit();
+  expect(answerInput()).toBe(before);
   expect(container.textContent).toContain('입력새 답변');
   expect(container.textContent).toContain('수정된 일기');
   expect(container.textContent).not.toContain('삭제된 일기');
