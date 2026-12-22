@@ -1,7 +1,15 @@
 import type { Cycle } from '../dates';
+import { parseGoalAssessments } from '../goals/goalJson';
 import type { GoalAssessment } from '../goals/rules';
 import { getDatabase } from '../store';
+import { array, nullable, parseStoredJson, string } from '../storedJson';
 import type { AnnualPageId } from './annualSteps';
+
+export type ReviewAnswers = (string | null)[];
+
+// 연간 답변은 건너뛴 칸이 null로 저장된다.
+const parseAnswers = (raw: string): ReviewAnswers =>
+  parseStoredJson('reviews.answers', raw, array(nullable(string)));
 
 type ReviewRow = {
   cycle: Cycle;
@@ -27,12 +35,12 @@ export async function loadReview(owner: string, cycle: Cycle, period: string) {
   );
   if (!row) return null;
   return {
-    answers: JSON.parse(row.answers) as string[],
+    answers: parseAnswers(row.answers),
     done: Boolean(row.done),
     draftStep: row.draft_step,
     assessments:
       cycle === 'year' && row.goal_assessments
-        ? (JSON.parse(row.goal_assessments) as GoalAssessment[])
+        ? parseGoalAssessments(row.goal_assessments)
         : [],
   };
 }
@@ -51,7 +59,7 @@ export async function loadWeeklySummaries(
   );
   return rows.map(({ period, answers }) => ({
     period,
-    answer: (JSON.parse(answers) as string[])[0],
+    answer: parseAnswers(answers)[0],
   }));
 }
 
@@ -66,7 +74,7 @@ export async function loadCompletedReviews(owner: string) {
   return rows.map(({ cycle, period, answers }) => ({
     cycle,
     period,
-    answers: JSON.parse(answers) as (string | null)[],
+    answers: parseAnswers(answers),
   }));
 }
 
@@ -74,7 +82,7 @@ export async function saveReview(
   owner: string,
   cycle: 'week' | 'month',
   period: string,
-  answers: string[],
+  answers: ReviewAnswers,
   complete: boolean,
 ) {
   const db = await getDatabase();
@@ -105,7 +113,7 @@ export async function deleteReview(
 export async function saveAnnualReview(
   owner: string,
   period: string,
-  answers: string[],
+  answers: ReviewAnswers,
   assessments: GoalAssessment[],
   draftStep: AnnualPageId | null,
 ) {

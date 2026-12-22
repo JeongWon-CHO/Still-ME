@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, test, expect, vi } from 'vitest';
-import { reviewDb } from './reviewDb.mjs';
+import { reviewDb, sampleAssessment } from './reviewDb.mjs';
 import {
   loadReview,
   saveReview,
@@ -8,6 +8,7 @@ import {
   loadWeeklySummaries,
   loadCompletedReviews,
 } from '../../src/review/storage';
+import { StoredDataError } from '../../src/storedJson';
 
 let db;
 vi.mock('../../src/store', () => ({ getDatabase: async () => db }));
@@ -19,7 +20,7 @@ afterEach(() => db.close());
 const year = '2026-01-01';
 test('연간 답변과 평가, 작성 단계는 같은 행에서 한 번에 복원한다', async () => {
   const read = vi.spyOn(db, 'getFirstAsync');
-  const assessments = [{ id: 'g', note: '목표' }];
+  const assessments = [sampleAssessment({ note: '목표' })];
   await saveAnnualReview(
     'me',
     year,
@@ -37,14 +38,20 @@ test('연간 답변과 평가, 작성 단계는 같은 행에서 한 번에 복�
 });
 test('완료 후 도착한 임시 저장은 무시하고 명시적인 수정은 허용한다', async () => {
   const save = (answer, page) =>
-    saveAnnualReview('me', year, [answer], [{ note: answer }], page);
+    saveAnnualReview(
+      'me',
+      year,
+      [answer],
+      [sampleAssessment({ note: answer })],
+      page,
+    );
   await save('작성', 'question:0');
   await save('완료', null);
   await save('늦은 저장', 'question:2');
   expect(await loadReview('me', 'year', year)).toEqual({
     done: true,
     answers: ['완료'],
-    assessments: [{ note: '완료' }],
+    assessments: [sampleAssessment({ note: '완료' })],
     draftStep: null,
   });
   await save('수정', null);
@@ -85,6 +92,8 @@ test('손상된 답변을 빈 회고로 취급하지 않는다', async () => {
     "INSERT INTO reviews(owner,cycle,period,answers,done) VALUES ('me','week',?,'[',1)",
     year,
   );
-  await expect(loadReview('me', 'week', year)).rejects.toThrow(SyntaxError);
-  await expect(loadCompletedReviews('me')).rejects.toThrow(SyntaxError);
+  const error = await loadReview('me', 'week', year).catch((e) => e);
+  expect(error).toBeInstanceOf(StoredDataError);
+  expect(error.cause).toBeInstanceOf(SyntaxError);
+  await expect(loadCompletedReviews('me')).rejects.toThrow(StoredDataError);
 });

@@ -3,7 +3,7 @@ import React, { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import Reviews from '../../app/(tabs)/review';
-import { reviewDb } from './reviewDb.mjs';
+import { reviewDb, sampleAssessment } from './reviewDb.mjs';
 
 let online, input, today, account, db, root, container, appState, focused;
 const range = vi.fn();
@@ -44,12 +44,20 @@ vi.mock('react-native', () => ({
       {accessibilityLabel ?? children}
     </button>
   ),
-  FlatList: ({ data, renderItem, ListHeaderComponent }) => (
+  FlatList: ({
+    data,
+    renderItem,
+    ListHeaderComponent,
+    ListEmptyComponent,
+    ListFooterComponent,
+  }) => (
     <>
       {ListHeaderComponent}
+      {data.length === 0 && ListEmptyComponent}
       {data.map((item) => (
         <div key={item.cycle + item.period}>{renderItem({ item })}</div>
       ))}
+      {ListFooterComponent}
     </>
   ),
 }));
@@ -213,11 +221,11 @@ test('연간 완료는 진행 중인 자동저장을 기다리고 최신 답변�
     'INSERT INTO yearly_goals VALUES (?,?,?)',
     'me',
     2026,
-    JSON.stringify({ goals: [goal] }),
+    JSON.stringify({ goals: [goal], checkIn: null }),
   );
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','year','2026-01-01','[]',0,?,'question:8')",
-    JSON.stringify([{ ...goal, note: ' 평가 ' }]),
+    JSON.stringify([sampleAssessment({ ...goal, note: ' 평가 ' })]),
   );
   await render();
   await click('2026년 연간 회고 열기');
@@ -345,7 +353,7 @@ test('연간 수정 취소로 답변과 평가를 함께 복원하고 삭제 실
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','year','2026-01-01',?,1,?,NULL)",
     '["원본"]',
-    '[{"id":"g","note":"평가"}]',
+    JSON.stringify([sampleAssessment({ note: '평가' })]),
   );
   await render();
   await click('2026년 연간 회고 열기');
@@ -673,11 +681,11 @@ test('복원한 목표 페이지에서 평가만 수정해도 자동저장한다
     'INSERT INTO yearly_goals VALUES (?,?,?)',
     'me',
     2026,
-    JSON.stringify({ goals: [goal] }),
+    JSON.stringify({ goals: [goal], checkIn: null }),
   );
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','year','2026-01-01','[]',0,?,'goal:g')",
-    JSON.stringify([{ ...goal, note: '평가' }]),
+    JSON.stringify([sampleAssessment({ ...goal, note: '평가' })]),
   );
   const writes = vi.spyOn(db, 'runAsync');
   await render();
@@ -704,4 +712,72 @@ test('이전 자동저장 실패가 대기 중인 최신 요청의 실패로 표
   expect(container.textContent).not.toContain('다시 시도');
   await act(async () => second.resolve());
   expect((await row()).answers).toBe('["수정"]');
+});
+
+const broken = '회고를 불러오지 못했어요.';
+async function expectUntouched(before, writes) {
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => appState?.('background'));
+  await revisit();
+  expect(writes).not.toHaveBeenCalled();
+  expect(await row()).toEqual(before);
+}
+
+test('손상된 연간 평가는 오류로 표시하고 자동저장으로 덮어쓰지 않는다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','year','2026-01-01','[\"답변\"]',0,'[{\"id\":\"g\"}]','question:0')",
+  );
+  const before = await row();
+  const writes = vi.spyOn(db, 'runAsync');
+  await render();
+  await click('2026년 연간 회고 열기');
+  expect(container.textContent).toContain(broken);
+  expect(container.textContent).not.toContain('입력');
+  await expectUntouched(before, writes);
+});
+
+test('손상된 올해의 목표가 있으면 연간 회고를 새로 시작하지 않는다', async () => {
+  await db.runAsync(
+    'INSERT INTO yearly_goals VALUES (?,?,?)',
+    'me',
+    2026,
+    '{"goals":{}}',
+  );
+  const writes = vi.spyOn(db, 'runAsync');
+  await render();
+  await click('2026년 연간 회고 열기');
+  expect(container.textContent).toContain(broken);
+  await expectUntouched(null, writes);
+});
+
+test('손상된 주간 답변은 오류로 표시하고 저장할 수 없다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21','{}',0,'[]',NULL)",
+  );
+  const before = await row();
+  const writes = vi.spyOn(db, 'runAsync');
+  await render();
+  await click('주간 회고 열기');
+  expect(container.textContent).toContain(broken);
+  expect(container.textContent).not.toContain('회고 저장');
+  expect(container.textContent).not.toContain('입력');
+  await expectUntouched(before, writes);
+});
+
+test('지난 회고 중 하나가 손상되면 목록 대신 다시 불러오기를 보여준다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-14','[\"정상 기록\"]',1,'[]',NULL)",
+  );
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-07','[1]',1,'[]',NULL)",
+  );
+  await render();
+  expect(container.textContent).not.toContain('정상 기록');
+  expect(container.textContent).not.toContain('아직 완료한 회고가 없어요.');
+  await db.runAsync(
+    "UPDATE reviews SET answers = '[\"복구\"]' WHERE period = '2026-12-07'",
+  );
+  await click('지난 회고 다시 불러오기');
+  expect(container.textContent).toContain('정상 기록');
+  expect(container.textContent).toContain('복구');
 });
