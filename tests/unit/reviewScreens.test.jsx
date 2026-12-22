@@ -974,3 +974,38 @@ test('평가는 정상이고 목표만 손상된 완료 연간 회고도 지운 
   expect(writes).toHaveBeenCalledTimes(1);
   expect(container.textContent).toContain(damagedGoals);
 });
+
+test('손상된 보관함에서 계정을 바꾸면 새 계정의 완료된 월간 회고가 열린다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','month','2026-12-01',?,1,'[]',NULL)",
+    '[null,"이전 계정 답변"]',
+  );
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21','null',1,'[]',NULL)",
+  );
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('other','month','2026-12-01',?,1,'[]',NULL)",
+    '[null,"정상 답변"]',
+  );
+  await render();
+  expect(container.textContent).toContain('지난 회고 다시 불러오기');
+  expect(container.textContent).not.toContain('정상 답변');
+  account = 'other';
+  await render();
+  expect(container.textContent).toContain('정상 답변');
+  await click('월간 회고 열기');
+  expect(container.textContent).toContain('입력정상 답변');
+});
+test('부분 작성한 연간 회고를 이어 쓰면 건너뛴 질문과 기존 답변이 유지된다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','year','2026-01-01',?,0,'[]','question:2')",
+    '[null,"기존"]',
+  );
+  await render();
+  await click('2026년 연간 회고 열기');
+  await click('입력');
+  await tick(400);
+  const saved = await row();
+  expect(saved).toMatchObject({ done: 0, draft_step: 'question:2' });
+  expect(JSON.parse(saved.answers)).toEqual([null, '기존', '새 답변']);
+});
