@@ -781,3 +781,58 @@ test('지난 회고 중 하나가 손상되면 목록 대신 다시 불러오기
   expect(container.textContent).toContain('정상 기록');
   expect(container.textContent).toContain('복구');
 });
+
+test('주간 요약이 손상되면 월간 회고를 오류로 표시하고 저장하지 않는다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21','{}',1,'[]',NULL)",
+  );
+  const before = await row();
+  const writes = vi.spyOn(db, 'runAsync');
+  await render();
+  await click('월간 회고 열기');
+  expect(container.textContent).toContain(broken);
+  expect(container.textContent).not.toContain('임시 저장');
+  await expectUntouched(before, writes);
+});
+
+test('편집본을 지키는 중 주간 요약이 손상되면 참고 자료만 숨기고 월간 입력은 저장한다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21',?,1,'[]',NULL)",
+    '["이전 요약"]',
+  );
+  await render();
+  await click('월간 회고 열기');
+  // 뒤쪽 지난 회고 목록을 제외하고 월간 상세 화면만 확인한다.
+  const detail = () => container.textContent.split('회고 목록으로 돌아가기')[1];
+  expect(detail()).toContain('이전 요약');
+  await click('입력');
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('임시 저장');
+  await db.runAsync("UPDATE reviews SET answers = '[1]'");
+  await revisit();
+  expect(container.textContent).toContain('입력새 답변');
+  expect(container.textContent).toContain('관련 기록을 불러오지 못했어요.');
+  expect(detail()).not.toContain('이전 요약');
+  await click('임시 저장');
+  const rows = await db.getAllAsync(
+    'SELECT cycle, answers FROM reviews ORDER BY cycle',
+  );
+  expect(rows).toEqual([
+    { cycle: 'month', answers: '["새 답변"]' },
+    { cycle: 'week', answers: '[1]' },
+  ]);
+});
+
+test('완료된 연간 회고의 평가가 손상되면 답변도 열지 않고 삭제할 수 없다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','year','2026-01-01','[\"완료 답변\"]',1,'{}',NULL)",
+  );
+  const before = await row();
+  const writes = vi.spyOn(db, 'runAsync');
+  await render();
+  await click('2026년 연간 회고 열기');
+  expect(container.textContent).toContain(broken);
+  expect(container.textContent).not.toContain('삭제 요청');
+  expect(container.textContent).not.toContain('수정');
+  await expectUntouched(before, writes);
+});
