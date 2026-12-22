@@ -987,11 +987,17 @@ test('손상된 보관함에서 계정을 바꾸면 새 계정의 완료된 월�
     "INSERT INTO reviews VALUES ('other','month','2026-12-01',?,1,'[]',NULL)",
     '[null,"정상 답변"]',
   );
+  const damagedItem = '저장된 내용이 손상돼 읽을 수 없어요.';
   await render();
-  expect(container.textContent).toContain('지난 회고 다시 불러오기');
+  expect(container.textContent).toContain('이전 계정 답변');
+  expect(container.textContent).toContain(damagedItem);
+  expect(container.textContent).not.toContain('지난 회고 다시 불러오기');
   expect(container.textContent).not.toContain('정상 답변');
+
   account = 'other';
   await render();
+  expect(container.textContent).not.toContain('이전 계정 답변');
+  expect(container.textContent).not.toContain(damagedItem);
   expect(container.textContent).toContain('정상 답변');
   await click('월간 회고 열기');
   expect(container.textContent).toContain('입력정상 답변');
