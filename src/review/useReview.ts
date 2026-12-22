@@ -26,6 +26,7 @@ import {
   type ReviewAnswers,
 } from './storage';
 import type { Entry } from '../store';
+import { isStoredDataError } from '../storedJson';
 
 type Content = { answers: ReviewAnswers; assessments: GoalAssessment[] };
 type Editor =
@@ -74,9 +75,12 @@ export function useReview({
   const [weekly, setWeekly] = useState<
     { period: string; answer: string | null | undefined }[]
   >([]);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
-    'loading',
-  );
+  const [damagedWeekly, setDamagedWeekly] = useState(0);
+  // 손상된 데이터일 때만 복구 동작을 보여주고 일시적인 오류는 다시 시도만 허용한다.
+  const [status, setStatus] = useState<
+    'loading' | 'ready' | 'error' | 'damaged-review' | 'damaged-goals'
+  >('loading');
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [showCompletionToast, setShowCompletionToast] = useState(false);
   const pendingWrite = useRef<Promise<void> | null>(null);
@@ -111,6 +115,8 @@ export function useReview({
   const annualLoadKey = useRef<string | null>(null);
   useFocusEffect(
     useCallback(() => {
+      // reload가 attempt를 올리면 같은 기간이라도 처음부터 다시 조회한다.
+      void attempt;
       if (cycle === 'year' && annualLoadKey.current === key) return;
       let active = true;
       setShowCompletionToast(false);
@@ -119,6 +125,7 @@ export function useReview({
       setContextStatus('loading');
       setEntries([]);
       setWeekly([]);
+      setDamagedWeekly(0);
       async function load() {
         await pendingWrite.current;
         if (!active) return;
@@ -126,12 +133,15 @@ export function useReview({
         if (!active) return;
         const [diary, weeklySummaries, review] = await Promise.all([
           cycle === 'year' ? [] : loadEntriesInRange(start, end, 'review'),
-          cycle === 'month' ? loadWeeklySummaries(owner, start, end) : [],
+          cycle === 'month'
+            ? loadWeeklySummaries(owner, start, end)
+            : { summaries: [], damaged: 0 },
           preserveEditor ? null : loadReview(owner, cycle, start),
         ]);
         if (!active) return;
         setEntries(diary);
-        setWeekly(weeklySummaries);
+        setWeekly(weeklySummaries.summaries);
+        setDamagedWeekly(weeklySummaries.damaged);
         setContextStatus('ready');
         if (preserveEditor) return;
         const loadedAssessments = review?.assessments ?? [];
@@ -165,10 +175,17 @@ export function useReview({
         }
         setStatus(archivedPeriod && !review?.done ? 'error' : 'ready');
       }
-      void load().catch(() => {
+      void load().catch((error: unknown) => {
         if (!active) return;
         if (preserveEditor) setContextStatus('error');
-        else setStatus('error');
+        else if (!isStoredDataError(error)) setStatus('error');
+        else {
+          setStatus(
+            error.column.startsWith('yearly_goals.')
+              ? 'damaged-goals'
+              : 'damaged-review',
+          );
+        }
       });
       return () => {
         active = false;
@@ -182,8 +199,16 @@ export function useReview({
       owner,
       key,
       resetDraft,
+      attempt,
     ]),
   );
+
+  // 조회를 처음부터 다시 실행한다. 편집 중인 내용이 없을 때만 호출한다.
+  const reload = useCallback(() => {
+    annualLoadKey.current = null;
+    editingKey.current = null;
+    setAttempt((value) => value + 1);
+  }, []);
 
   const write = useCallback(async (operation: () => Promise<void>) => {
     if (pendingWrite.current) return;
@@ -296,6 +321,7 @@ export function useReview({
 
   function remove() {
     if (!deleteStatus || !online) return;
+    const damaged = status === 'damaged-review';
     void write(async () => {
       try {
         if (cycle === 'year') {
@@ -304,32 +330,23 @@ export function useReview({
         }
         await requireRecordConnection(owner);
         if (!mounted.current) return;
-        const nextAssessments =
-          cycle === 'year' && !archivedPeriod
-            ? restoreGoalAssessments(
-                (await loadGoalYear(owner, Number(start.slice(0, 4)))).goals,
-                [],
-              )
-            : [];
-        if (!mounted.current) return;
         await deleteReview(owner, cycle, start);
         if (!mounted.current) return;
-        const emptyAnswers: string[] = [];
+        setDeleteStatus(undefined);
+        if (archivedPeriod) {
+          onClose();
+          return;
+        }
+        // 연간 회고는 목표를 다시 읽어야 하므로 지운 뒤 처음부터 조회한다.
+        // 목표가 손상돼 있어도 회고 삭제는 이미 끝난 상태다.
+        if (damaged || cycle === 'year') {
+          reload();
+          return;
+        }
         setEditor({
           mode: 'writing',
-          content: { answers: emptyAnswers, assessments: nextAssessments },
+          content: { answers: [], assessments: [] },
         });
-        if (cycle === 'year') {
-          resetDraft({
-            page: firstAnnualPage,
-            answers: emptyAnswers,
-            assessments: nextAssessments,
-          });
-          setAnnualPage(firstAnnualPage);
-          setCompletionFailed(false);
-        }
-        setDeleteStatus(undefined);
-        if (archivedPeriod) onClose();
       } catch {
         if (mounted.current) setDeleteStatus('error');
       }
@@ -410,6 +427,8 @@ export function useReview({
     remove,
     deleteStatus,
     setDeleteStatus,
+    damagedWeekly,
+    reload,
     annualPage,
     leaveOrMove,
     retryAnnualSave: completionFailed ? () => save(true) : retryDraft,

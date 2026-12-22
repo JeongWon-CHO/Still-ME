@@ -68,9 +68,13 @@ test('주간 요약은 월 시작을 포함하고 다음 달 시작을 제외하
   }
   await saveReview('other', 'week', '2026-06-01', ['비공개'], true);
   await saveReview('me', 'month', '2026-06-01', ['월간'], true);
-  expect(await loadWeeklySummaries('me', '2026-06-01', '2026-07-01')).toEqual(
-    ['2026-06-29', '2026-06-01'].map((period) => ({ period, answer: period })),
-  );
+  expect(await loadWeeklySummaries('me', '2026-06-01', '2026-07-01')).toEqual({
+    summaries: ['2026-06-29', '2026-06-01'].map((period) => ({
+      period,
+      answer: period,
+    })),
+    damaged: 0,
+  });
 });
 test('완료 목록과 삭제는 계정, 기간, 주기를 구분한다', async () => {
   await saveReview('me', 'week', year, ['삭제'], true);
@@ -80,7 +84,7 @@ test('완료 목록과 삭제는 계정, 기간, 주기를 구분한다', async 
   await deleteReview('me', 'week', year);
   expect(await loadReview('me', 'week', year)).toBeNull();
   expect(await loadCompletedReviews('me')).toEqual([
-    { cycle: 'week', period: '2026-01-08', answers: ['유지'] },
+    { cycle: 'week', period: '2026-01-08', damaged: false, answers: ['유지'] },
   ]);
   expect((await loadReview('me', 'month', year)).answers).toEqual(['임시']);
   expect((await loadReview('other', 'week', year)).answers).toEqual([
@@ -95,5 +99,7 @@ test('손상된 답변을 빈 회고로 취급하지 않는다', async () => {
   const error = await loadReview('me', 'week', year).catch((e) => e);
   expect(error).toBeInstanceOf(StoredDataError);
   expect(error.cause).toBeInstanceOf(SyntaxError);
-  await expect(loadCompletedReviews('me')).rejects.toThrow(StoredDataError);
+  expect(await loadCompletedReviews('me')).toEqual([
+    { cycle: 'week', period: year, damaged: true },
+  ]);
 });

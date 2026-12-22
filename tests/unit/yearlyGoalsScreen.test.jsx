@@ -89,42 +89,109 @@ const click = (label) =>
 const insertGoals = (year, data) =>
   db.runAsync('INSERT INTO yearly_goals VALUES (?,?,?)', 'me', year, data);
 const goalRows = () =>
-  db.getAllAsync('SELECT year, data FROM yearly_goals ORDER BY year');
+  db.getAllAsync(
+    'SELECT owner, year, data FROM yearly_goals ORDER BY owner, year',
+  );
 
-test('올해의 목표가 손상되면 오류만 보여주고 목표를 저장할 수 없다', async () => {
+const damaged = '저장된 목표가 손상돼 열 수 없어요.';
+
+test('올해의 목표가 손상되면 저장할 수 없고 확인 후에만 지운다', async () => {
+  const valid = JSON.stringify({ goals: [sampleGoal()], checkIn: null });
   await insertGoals(2026, '{"goals":{},"checkIn":null}');
+  await insertGoals(2025, valid);
+  await db.runAsync(
+    'INSERT INTO yearly_goals VALUES (?,?,?)',
+    'other',
+    2026,
+    valid,
+  );
   const before = await goalRows();
   const writes = vi.spyOn(db, 'runAsync');
+  await render();
+  expect(container.textContent).toContain(damaged);
+  expect(buttons()).toEqual(['뒤로 가기', '다시 시도', '목표 지우기']);
+  await click('다시 시도');
+  expect(container.textContent).toContain(damaged);
+  await click('목표 지우기');
+  await click('취소');
+  expect(writes).not.toHaveBeenCalled();
+  expect(await goalRows()).toEqual(before);
+
+  await click('목표 지우기');
+  await click('지우기');
+  expect(writes).toHaveBeenCalledTimes(1);
+  expect(await goalRows()).toEqual(
+    before.filter((r) => !(r.owner === 'me' && r.year === 2026)),
+  );
+  expect(container.textContent).not.toContain(damaged);
+  expect(buttons()).toContain('첫 목표 추가');
+});
+
+test('일시적인 조회 실패에는 목표 지우기를 보여주지 않는다', async () => {
+  await insertGoals(
+    2026,
+    JSON.stringify({ goals: [sampleGoal()], checkIn: null }),
+  );
+  vi.spyOn(db, 'getFirstAsync').mockRejectedValueOnce(new Error('disk'));
   await render();
   expect(container.textContent).toContain('목표를 불러오지 못했어요.');
   expect(buttons()).toEqual(['뒤로 가기', '다시 시도']);
   await click('다시 시도');
-  expect(container.textContent).toContain('목표를 불러오지 못했어요.');
-  expect(writes).not.toHaveBeenCalled();
-  expect(await goalRows()).toEqual(before);
-
-  writes.mockRestore();
-  await db.runAsync(
-    'UPDATE yearly_goals SET data = ?',
-    JSON.stringify({ goals: [sampleGoal()], checkIn: null }),
-  );
-  await click('다시 시도');
   expect(container.textContent).toContain('읽기');
-  expect(container.textContent).not.toContain('목표를 불러오지 못했어요.');
 });
 
-test('지난 목표가 손상되면 올해 목표는 유지하고 지난 목표를 열지 않는다', async () => {
+test('목표 지우기에 실패하면 행을 유지하고 다시 지울 수 있다', async () => {
+  await insertGoals(2026, '{"goals":{},"checkIn":null}');
+  await render();
+  await click('목표 지우기');
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('지우기');
+  expect(await goalRows()).toHaveLength(1);
+  await click('지우기');
+  expect(await goalRows()).toEqual([]);
+  expect(buttons()).toContain('첫 목표 추가');
+});
+
+test('지난 목표 중 손상된 연도만 따로 표시하고 지우면 목록에서 빠진다', async () => {
   const current = JSON.stringify({ goals: [sampleGoal()], checkIn: null });
   await insertGoals(2026, current);
   await insertGoals(2025, '{"goals":[{"id":"old"}],"checkIn":null}');
-  const before = await goalRows();
+  await insertGoals(
+    2024,
+    JSON.stringify({ goals: [sampleGoal({ title: '달리기' })], checkIn: null }),
+  );
   const writes = vi.spyOn(db, 'runAsync');
   await render();
-  expect(container.textContent).toContain('읽기');
   await click('지난 목표');
-  expect(Alert.alert).toHaveBeenCalledWith('지난 목표를 불러오지 못했어요.');
-  expect(container.textContent).not.toContain('아직 지난 목표가 없어요.');
-  expect(container.textContent).toContain('읽기');
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(container.textContent).toContain(
+    '저장된 목표가 손상돼 읽을 수 없어요.',
+  );
+  expect(buttons()).toContain('2024년');
   expect(writes).not.toHaveBeenCalled();
-  expect(await goalRows()).toEqual(before);
+  await click('2025년 목표 지우기');
+  await click('지우기');
+  expect(await goalRows()).toEqual([
+    { owner: 'me', year: 2024, data: expect.any(String) },
+    { owner: 'me', year: 2026, data: current },
+  ]);
+  expect(container.textContent).not.toContain('읽을 수 없어요');
+  expect(buttons()).toContain('2024년');
+});
+
+test('지난 목표를 지운 뒤 목록을 다시 읽지 못해도 삭제 실패로 안내하지 않는다', async () => {
+  await insertGoals(
+    2026,
+    JSON.stringify({ goals: [sampleGoal()], checkIn: null }),
+  );
+  await insertGoals(2025, '{"goals":{},"checkIn":null}');
+  await render();
+  await click('지난 목표');
+  await click('2025년 목표 지우기');
+  vi.spyOn(db, 'getAllAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('지우기');
+  expect(await goalRows()).toHaveLength(1);
+  expect(Alert.alert).toHaveBeenCalledWith('지난 목표를 불러오지 못했어요.');
+  expect(buttons()).not.toContain('지우기');
+  expect(container.textContent).toContain('읽기');
 });

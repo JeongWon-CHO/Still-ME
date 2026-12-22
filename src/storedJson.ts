@@ -11,6 +11,19 @@ export class StoredDataError extends Error {
   }
 }
 
+export const isStoredDataError = (error: unknown): error is StoredDataError =>
+  error instanceof StoredDataError;
+
+// 목록 조회에서 손상된 행만 표시하고 나머지 행은 계속 읽는다.
+export function readOrDamaged<T>(read: () => T) {
+  try {
+    return { damaged: false as const, value: read() };
+  } catch (error) {
+    if (isStoredDataError(error)) return { damaged: true as const };
+    throw error;
+  }
+}
+
 export type Check<T> = (value: unknown, path: string) => T;
 
 export function parseStoredJson<T>(
