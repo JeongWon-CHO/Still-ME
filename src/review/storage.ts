@@ -2,7 +2,13 @@ import type { Cycle } from '../dates';
 import { parseGoalAssessments } from '../goals/goalJson';
 import type { GoalAssessment } from '../goals/rules';
 import { getDatabase } from '../store';
-import { array, nullable, parseStoredJson, string } from '../storedJson';
+import {
+  array,
+  nullable,
+  parseStoredJson,
+  readOrDamaged,
+  string,
+} from '../storedJson';
 import type { AnnualPageId } from './annualSteps';
 
 export type ReviewAnswers = (string | null)[];
@@ -57,10 +63,15 @@ export async function loadWeeklySummaries(
     start,
     end,
   );
-  return rows.map(({ period, answers }) => ({
-    period,
-    answer: parseAnswers(answers)[0],
-  }));
+  // 주간 요약은 참고 자료라 손상된 주는 빼고 개수만 알린다.
+  const summaries: { period: string; answer: string | null | undefined }[] = [];
+  let damaged = 0;
+  for (const { period, answers } of rows) {
+    const result = readOrDamaged(() => parseAnswers(answers));
+    if (result.damaged) damaged += 1;
+    else summaries.push({ period, answer: result.value[0] });
+  }
+  return { summaries, damaged };
 }
 
 export async function loadCompletedReviews(owner: string) {
@@ -71,11 +82,12 @@ export async function loadCompletedReviews(owner: string) {
     'SELECT cycle, period, answers FROM reviews WHERE owner = ? AND done = 1',
     owner,
   );
-  return rows.map(({ cycle, period, answers }) => ({
-    cycle,
-    period,
-    answers: parseAnswers(answers),
-  }));
+  return rows.map(({ cycle, period, answers }) => {
+    const result = readOrDamaged(() => parseAnswers(answers));
+    return result.damaged
+      ? { cycle, period, damaged: true as const }
+      : { cycle, period, damaged: false as const, answers: result.value };
+  });
 }
 
 export async function saveReview(

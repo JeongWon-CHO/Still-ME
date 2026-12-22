@@ -24,11 +24,13 @@ import {
   type GoalCriterion,
 } from '../src/goals/rules';
 import {
+  deleteGoalYear,
   loadGoalYear,
   loadPastGoalYears,
   saveGoalYear,
   type GoalYear,
 } from '../src/goals/storage';
+import { isStoredDataError } from '../src/storedJson';
 import { Button, color, Page, styles, Text, TextInput } from '../src/ui';
 import { useTodayDate } from '../src/useTodayDate';
 
@@ -68,7 +70,9 @@ export default function YearlyGoals() {
 }
 
 type Action =
-  { type: 'edit'; goal?: Goal } | { type: 'menu' | 'delete'; goal: Goal };
+  | { type: 'edit'; goal?: Goal }
+  | { type: 'menu' | 'delete'; goal: Goal }
+  | { type: 'clear'; year: number; failed?: boolean };
 
 function Goals({
   year,
@@ -92,7 +96,8 @@ function Goals({
   const pastBefore = Math.min(year, currentYear);
   const [data, setData] = useState<GoalYear>();
   const [glowChange, setGlowChange] = useState<GlowChange>();
-  const [error, setError] = useState(false);
+  // 손상된 데이터일 때만 지우기를 보여주고 일시적인 오류는 다시 시도만 허용한다.
+  const [error, setError] = useState<'failed' | 'damaged'>();
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -115,8 +120,8 @@ function Goals({
           setCheckingIn(true);
         }
       })
-      .catch(() => {
-        if (active) setError(true);
+      .catch((reason: unknown) => {
+        if (active) setError(isStoredDataError(reason) ? 'damaged' : 'failed');
       });
     void loadPastGoalYears(owner, pastBefore)
       .then((years) => {
@@ -172,6 +177,39 @@ function Goals({
     void save({ ...data, goals }, () => setAction(undefined));
   }
 
+  async function clearDamaged(target: number) {
+    if (pending.current || !online) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      await requireRecordConnection(userId);
+      await deleteGoalYear(owner, target);
+    } catch {
+      setAction({ type: 'clear', year: target, failed: true });
+      pending.current = false;
+      setBusy(false);
+      return;
+    }
+    setAction(undefined);
+    try {
+      if (target === year) {
+        setError(undefined);
+        setAttempt((value) => value + 1);
+      } else {
+        // 삭제는 끝났으므로 목록을 다시 읽지 못하면 지난 목표 화면만 닫는다.
+        const years = await loadPastGoalYears(owner, pastBefore);
+        setPast(years);
+        setHasPast(years.length > 0);
+      }
+    } catch {
+      setPast(undefined);
+      Alert.alert('지난 목표를 불러오지 못했어요.');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
   async function showPast() {
     try {
       await requireRecordConnection(userId);
@@ -210,37 +248,53 @@ function Goals({
       )}
       {past ? (
         past.length > 0 ? (
-          past.map((record) => (
-            <View key={record.year} style={styles.card}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: pastYear === record.year }}
-                onPress={() =>
-                  setPastYear(
-                    pastYear === record.year ? undefined : record.year,
-                  )
-                }
-                style={goalStyles.pastRow}
-              >
+          past.map((record) =>
+            record.damaged ? (
+              <View key={record.year} style={styles.card}>
                 <Text style={styles.body}>{record.year}년</Text>
-              </Pressable>
-              {pastYear === record.year && (
-                <>
-                  {record.goals.map((goal) => (
-                    <View key={goal.id}>
-                      <Text style={styles.body}>{goal.title}</Text>
-                      {goal.dropped && (
-                        <Text style={styles.muted}>내려놓음</Text>
-                      )}
-                    </View>
-                  ))}
-                  {record.checkIn && (
-                    <CheckInSummary checkIn={record.checkIn} />
-                  )}
-                </>
-              )}
-            </View>
-          ))
+                <Text style={styles.muted}>
+                  저장된 목표가 손상돼 읽을 수 없어요.
+                </Text>
+                <Button
+                  label={`${record.year}년 목표 지우기`}
+                  disabled={busy || !online}
+                  onPress={() =>
+                    setAction({ type: 'clear', year: record.year })
+                  }
+                />
+              </View>
+            ) : (
+              <View key={record.year} style={styles.card}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: pastYear === record.year }}
+                  onPress={() =>
+                    setPastYear(
+                      pastYear === record.year ? undefined : record.year,
+                    )
+                  }
+                  style={goalStyles.pastRow}
+                >
+                  <Text style={styles.body}>{record.year}년</Text>
+                </Pressable>
+                {pastYear === record.year && (
+                  <>
+                    {record.goals.map((goal) => (
+                      <View key={goal.id}>
+                        <Text style={styles.body}>{goal.title}</Text>
+                        {goal.dropped && (
+                          <Text style={styles.muted}>내려놓음</Text>
+                        )}
+                      </View>
+                    ))}
+                    {record.checkIn && (
+                      <CheckInSummary checkIn={record.checkIn} />
+                    )}
+                  </>
+                )}
+              </View>
+            ),
+          )
         ) : (
           <Text style={styles.muted}>아직 지난 목표가 없어요.</Text>
         )
@@ -248,14 +302,31 @@ function Goals({
         <>
           {error && (
             <>
-              <Text style={styles.body}>목표를 불러오지 못했어요.</Text>
+              <Text style={styles.body}>
+                {error === 'damaged'
+                  ? '저장된 목표가 손상돼 열 수 없어요.'
+                  : '목표를 불러오지 못했어요.'}
+              </Text>
+              {error === 'damaged' && (
+                <Text style={styles.muted}>
+                  다시 시도해도 열리지 않으면 목표를 지워 주세요.
+                </Text>
+              )}
               <Button
                 label="다시 시도"
+                disabled={busy}
                 onPress={() => {
-                  setError(false);
+                  setError(undefined);
                   setAttempt((value) => value + 1);
                 }}
               />
+              {error === 'damaged' && (
+                <Button
+                  label="목표 지우기"
+                  disabled={busy || !online}
+                  onPress={() => setAction({ type: 'clear', year })}
+                />
+              )}
             </>
           )}
           {!data && !error && (
@@ -438,13 +509,13 @@ function Goals({
           onSave={(title, criterion) => saveGoal(title, criterion, action.goal)}
         />
       )}
-      {online && action && action.type !== 'edit' && data && (
+      {online && action?.type === 'clear' && (
         <Dialog
-          title={
-            action.type === 'delete' ? '목표를 삭제할까요?' : action.goal.title
-          }
+          title={`손상된 ${action.year}년 목표를 지울까요?`}
           message={
-            action.type === 'delete' ? '목표 목록에서 지워져요.' : undefined
+            action.failed
+              ? '목표를 지우지 못했어요. 다시 시도해 주세요.'
+              : '지운 목표는 복구할 수 없어요.'
           }
           onClose={() => {
             if (!busy) setAction(undefined);
@@ -455,54 +526,87 @@ function Goals({
             disabled={busy}
             onPress={() => setAction(undefined)}
           />
-          {action.type === 'delete' ? (
+          <Button
+            label={busy ? '지우는 중…' : '지우기'}
+            primary
+            disabled={busy}
+            onPress={() => void clearDamaged(action.year)}
+          />
+        </Dialog>
+      )}
+      {online &&
+        (action?.type === 'menu' || action?.type === 'delete') &&
+        data && (
+          <Dialog
+            title={
+              action.type === 'delete'
+                ? '목표를 삭제할까요?'
+                : action.goal.title
+            }
+            message={
+              action.type === 'delete' ? '목표 목록에서 지워져요.' : undefined
+            }
+            onClose={() => {
+              if (!busy) setAction(undefined);
+            }}
+          >
             <Button
-              label="삭제"
-              primary
+              label="취소"
               disabled={busy}
-              onPress={() =>
-                void save(
-                  {
-                    ...data,
-                    goals: data.goals.filter(({ id }) => id !== action.goal.id),
-                  },
-                  () => setAction(undefined),
-                )
-              }
+              onPress={() => setAction(undefined)}
             />
-          ) : (
-            <>
+            {action.type === 'delete' ? (
               <Button
-                label="수정"
-                disabled={busy}
-                onPress={() => openEdit(action.goal)}
-              />
-              <Button
-                label={action.goal.dropped ? '다시 시작' : '내려놓기'}
+                label="삭제"
+                primary
                 disabled={busy}
                 onPress={() =>
                   void save(
                     {
                       ...data,
-                      goals: data.goals.map((goal) =>
-                        goal.id === action.goal.id
-                          ? { ...goal, dropped: !goal.dropped }
-                          : goal,
+                      goals: data.goals.filter(
+                        ({ id }) => id !== action.goal.id,
                       ),
                     },
                     () => setAction(undefined),
                   )
                 }
               />
-              <Button
-                label="삭제"
-                disabled={busy}
-                onPress={() => setAction({ type: 'delete', goal: action.goal })}
-              />
-            </>
-          )}
-        </Dialog>
-      )}
+            ) : (
+              <>
+                <Button
+                  label="수정"
+                  disabled={busy}
+                  onPress={() => openEdit(action.goal)}
+                />
+                <Button
+                  label={action.goal.dropped ? '다시 시작' : '내려놓기'}
+                  disabled={busy}
+                  onPress={() =>
+                    void save(
+                      {
+                        ...data,
+                        goals: data.goals.map((goal) =>
+                          goal.id === action.goal.id
+                            ? { ...goal, dropped: !goal.dropped }
+                            : goal,
+                        ),
+                      },
+                      () => setAction(undefined),
+                    )
+                  }
+                />
+                <Button
+                  label="삭제"
+                  disabled={busy}
+                  onPress={() =>
+                    setAction({ type: 'delete', goal: action.goal })
+                  }
+                />
+              </>
+            )}
+          </Dialog>
+        )}
     </Page>
   );
 }

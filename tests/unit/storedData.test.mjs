@@ -5,7 +5,11 @@ import {
   loadReview,
   loadWeeklySummaries,
 } from '../../src/review/storage';
-import { loadGoalYear, loadPastGoalYears } from '../../src/goals/storage';
+import {
+  deleteGoalYear,
+  loadGoalYear,
+  loadPastGoalYears,
+} from '../../src/goals/storage';
 import { StoredDataError } from '../../src/storedJson';
 
 let db;
@@ -45,9 +49,10 @@ test('건너뛴 연간 답변의 null과 빈 배열은 정상 데이터로 복�
     null,
     '끝',
   ]);
-  expect(await loadWeeklySummaries('me', week, '2026-07-01')).toEqual([
-    { period: week, answer: undefined },
-  ]);
+  expect(await loadWeeklySummaries('me', week, '2026-07-01')).toEqual({
+    summaries: [{ period: week, answer: undefined }],
+    damaged: 0,
+  });
 });
 
 test.each([
@@ -56,21 +61,40 @@ test.each([
   ['null', 'null', ''],
   ['숫자 답변', '["답변",1]', '[1]'],
   ['중첩 배열', '[["답변"]]', '[0]'],
-])('답변이 %s이면 모든 조회에서 거부한다', async (_, answers, path) => {
-  await insertReview('week', week, answers);
-  const error = await storedError(loadReview('me', 'week', week));
-  expect(error).toMatchObject({
-    column: 'reviews.answers',
-    path,
-  });
-  await storedError(loadWeeklySummaries('me', week, '2026-07-01'));
-  await storedError(loadCompletedReviews('me'));
-});
+])(
+  '답변이 %s이면 상세 조회는 거부하고 목록은 손상으로 표시한다',
+  async (_, answers, path) => {
+    await insertReview('week', week, answers);
+    const error = await storedError(loadReview('me', 'week', week));
+    expect(error).toMatchObject({
+      column: 'reviews.answers',
+      path,
+    });
+    expect(await loadWeeklySummaries('me', week, '2026-07-01')).toEqual({
+      summaries: [],
+      damaged: 1,
+    });
+    expect(await loadCompletedReviews('me')).toEqual([
+      { cycle: 'week', period: week, damaged: true },
+    ]);
+  },
+);
 
-test('완료 목록은 손상된 행이 하나라도 있으면 일부만 보여주지 않는다', async () => {
+test('목록 조회는 손상된 행만 표시하고 정상 행은 그대로 읽는다', async () => {
   await insertReview('week', week, '["정상"]');
   await insertReview('week', '2026-06-08', '{"0":"손상"}');
-  await storedError(loadCompletedReviews('me'));
+  await insertReview('week', '2026-06-15', '["임시"]', '[]', 0);
+  expect(await loadCompletedReviews('me')).toEqual([
+    { cycle: 'week', period: week, damaged: false, answers: ['정상'] },
+    { cycle: 'week', period: '2026-06-08', damaged: true },
+  ]);
+  expect(await loadWeeklySummaries('me', week, '2026-07-01')).toEqual({
+    summaries: [
+      { period: '2026-06-15', answer: '임시' },
+      { period: week, answer: '정상' },
+    ],
+    damaged: 1,
+  });
 });
 
 test.each([
@@ -147,7 +171,25 @@ test.each([
   await insertGoals(2025, JSON.stringify(data));
   const error = await storedError(loadGoalYear('me', 2026));
   expect(error).toMatchObject({ column: 'yearly_goals.data', path });
-  await storedError(loadPastGoalYears('me', 2026));
+  expect(await loadPastGoalYears('me', 2026)).toEqual([
+    { year: 2025, damaged: true },
+  ]);
+});
+
+test('손상된 목표를 지우면 그 해만 빈 목표로 돌아간다', async () => {
+  const valid = JSON.stringify({ goals: [sampleGoal()], checkIn: null });
+  await insertGoals(2026, '{"goals":{}}');
+  await insertGoals(2025, valid);
+  await db.runAsync(
+    'INSERT INTO yearly_goals VALUES (?,?,?)',
+    'other',
+    2026,
+    valid,
+  );
+  await deleteGoalYear('me', 2026);
+  expect(await loadGoalYear('me', 2026)).toEqual({ goals: [], checkIn: null });
+  expect((await loadGoalYear('me', 2025)).goals).toHaveLength(1);
+  expect((await loadGoalYear('other', 2026)).goals).toHaveLength(1);
 });
 
 test('올해의 목표와 지난 목표를 검증한 뒤 복원한다', async () => {
@@ -161,6 +203,6 @@ test('올해의 목표와 지난 목표를 검증한 뒤 복원한다', async ()
   const parsed = JSON.parse(JSON.stringify(data));
   expect(await loadGoalYear('me', 2026)).toEqual(parsed);
   expect(await loadPastGoalYears('me', 2026)).toEqual([
-    { year: 2024, ...parsed },
+    { year: 2024, damaged: false, ...parsed },
   ]);
 });

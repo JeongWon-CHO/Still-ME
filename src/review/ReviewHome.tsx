@@ -38,6 +38,7 @@ type ArchiveItem = {
   period: string;
   end: string;
   preview?: string;
+  damaged: boolean;
 };
 
 type Props = {
@@ -63,11 +64,14 @@ export function ReviewHome({ owner, today, visible, onOpen }: Props) {
     void loadCompletedReviews(owner)
       .then((reviews) => {
         if (!active) return;
-        const items = reviews.map(({ cycle, period, answers }) => ({
-          cycle,
-          period,
-          end: reviewEnd(period, cycle),
-          preview: answers.find((answer) => answer?.trim())?.trim(),
+        const items = reviews.map((review) => ({
+          cycle: review.cycle,
+          period: review.period,
+          end: reviewEnd(review.period, review.cycle),
+          damaged: review.damaged,
+          preview: review.damaged
+            ? undefined
+            : review.answers.find((answer) => answer?.trim())?.trim(),
         }));
         items.sort(
           (a, b) =>
@@ -77,7 +81,10 @@ export function ReviewHome({ owner, today, visible, onOpen }: Props) {
         setStatus('ready');
       })
       .catch(() => {
-        if (active) setStatus('error');
+        if (!active) return;
+        // 이전 목록과 오류가 함께 보이지 않도록 목록을 비운다.
+        setArchive([]);
+        setStatus('error');
       });
     return () => {
       active = false;
@@ -179,10 +186,16 @@ export function ReviewHome({ owner, today, visible, onOpen }: Props) {
               </Text>
               <ChevronRight color={color.muted} size={16} />
             </View>
-            {item.preview && (
-              <Text numberOfLines={2} style={styles.body}>
-                {item.preview}
+            {item.damaged ? (
+              <Text style={styles.muted}>
+                저장된 내용이 손상돼 읽을 수 없어요.
               </Text>
+            ) : (
+              item.preview && (
+                <Text numberOfLines={2} style={styles.body}>
+                  {item.preview}
+                </Text>
+              )
             )}
           </Pressable>
         )}

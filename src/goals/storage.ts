@@ -1,4 +1,5 @@
 import { getDatabase } from '../store';
+import { readOrDamaged } from '../storedJson';
 import { parseGoalYear } from './goalJson';
 import type { Goal } from './rules';
 
@@ -17,6 +18,10 @@ export async function loadGoalYear(owner: string, year: number) {
   return row ? parseGoalYear(row.data) : { goals: [], checkIn: null };
 }
 
+export type PastGoalYear =
+  | { year: number; damaged: true }
+  | ({ year: number; damaged: false } & GoalYear);
+
 export async function loadPastGoalYears(owner: string, year: number) {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{ year: number; data: string }>(
@@ -24,9 +29,24 @@ export async function loadPastGoalYears(owner: string, year: number) {
     owner,
     year,
   );
-  return rows
-    .map((row) => ({ year: row.year, ...parseGoalYear(row.data) }))
-    .filter(({ goals, checkIn }) => goals.length || checkIn);
+  return rows.flatMap(({ year, data }): PastGoalYear[] => {
+    const result = readOrDamaged(() => parseGoalYear(data));
+    if (result.damaged) return [{ year, damaged: true }];
+    const { goals, checkIn } = result.value;
+    return goals.length || checkIn
+      ? [{ year, damaged: false, goals, checkIn }]
+      : [];
+  });
+}
+
+// 손상된 목표를 지우면 그 해는 목표가 없는 상태로 돌아간다.
+export async function deleteGoalYear(owner: string, year: number) {
+  const db = await getDatabase();
+  await db.runAsync(
+    'DELETE FROM yearly_goals WHERE owner = ? AND year = ?',
+    owner,
+    year,
+  );
 }
 
 export async function saveGoalYear(

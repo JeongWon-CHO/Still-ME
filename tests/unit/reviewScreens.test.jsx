@@ -14,7 +14,9 @@ vi.mock('../../src/useTodayDate', () => ({ useTodayDate: () => today }));
 vi.mock('../../src/journal/useJournalEntry', () => ({
   useJournalEntry: () => ({ loadEntriesInRange: range }),
 }));
+const push = vi.fn();
 vi.mock('expo-router', () => ({
+  useRouter: () => ({ push }),
   useIsFocused: () => focused,
   useFocusEffect: (callback) =>
     useEffect(() => (focused ? callback() : undefined), [focused, callback]),
@@ -714,7 +716,8 @@ test('이전 자동저장 실패가 대기 중인 최신 요청의 실패로 표
   expect((await row()).answers).toBe('["수정"]');
 });
 
-const broken = '회고를 불러오지 못했어요.';
+const damagedReview = '저장된 회고가 손상돼 열 수 없어요.';
+const damagedGoals = '2026년 목표가 손상돼 연간 회고를 열 수 없어요.';
 async function expectUntouched(before, writes) {
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   await act(async () => appState?.('background'));
@@ -722,8 +725,12 @@ async function expectUntouched(before, writes) {
   expect(writes).not.toHaveBeenCalled();
   expect(await row()).toEqual(before);
 }
+const rows = () =>
+  db.getAllAsync(
+    'SELECT owner, cycle, period, answers FROM reviews ORDER BY owner, cycle, period',
+  );
 
-test('손상된 연간 평가는 오류로 표시하고 자동저장으로 덮어쓰지 않는다', async () => {
+test('손상된 연간 평가는 자동저장으로 덮어쓰지 않고 확인 후에만 지운다', async () => {
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','year','2026-01-01','[\"답변\"]',0,'[{\"id\":\"g\"}]','question:0')",
   );
@@ -731,71 +738,178 @@ test('손상된 연간 평가는 오류로 표시하고 자동저장으로 덮�
   const writes = vi.spyOn(db, 'runAsync');
   await render();
   await click('2026년 연간 회고 열기');
-  expect(container.textContent).toContain(broken);
+  expect(container.textContent).toContain(damagedReview);
   expect(container.textContent).not.toContain('입력');
   await expectUntouched(before, writes);
+  const hasConfirm = () =>
+    [...container.querySelectorAll('button')].some(
+      (b) => b.textContent === '지우기',
+    );
+  expect(hasConfirm()).toBe(false);
+  await click('회고 지우기');
+  expect(hasConfirm()).toBe(true);
+  await click('취소');
+  expect(hasConfirm()).toBe(false);
+  expect(writes).not.toHaveBeenCalled();
+  await click('회고 지우기');
+  await click('지우기');
+  expect(await row()).toBeNull();
+  expect(container.textContent).not.toContain(damagedReview);
+  expect(container.textContent).toContain('입력');
 });
 
-test('손상된 올해의 목표가 있으면 연간 회고를 새로 시작하지 않는다', async () => {
+test('손상된 올해의 목표는 연간 회고에서 목표 화면으로 안내하고 고친 뒤 다시 연다', async () => {
   await db.runAsync(
     'INSERT INTO yearly_goals VALUES (?,?,?)',
     'me',
     2026,
     '{"goals":{}}',
   );
+  push.mockReset();
   const writes = vi.spyOn(db, 'runAsync');
   await render();
   await click('2026년 연간 회고 열기');
-  expect(container.textContent).toContain(broken);
+  expect(container.textContent).toContain(damagedGoals);
+  expect(container.textContent).not.toContain('회고 지우기');
+  await click('목표 화면으로');
+  expect(push).toHaveBeenCalledWith({
+    pathname: '/yearly-goals',
+    params: { year: '2026' },
+  });
   await expectUntouched(null, writes);
+  writes.mockRestore();
+  await db.runAsync(
+    'UPDATE yearly_goals SET data = ?',
+    JSON.stringify({ goals: [], checkIn: null }),
+  );
+  await click('다시 시도');
+  expect(container.textContent).not.toContain(damagedGoals);
+  expect(container.textContent).toContain('입력');
 });
 
-test('손상된 주간 답변은 오류로 표시하고 저장할 수 없다', async () => {
+test('손상된 주간 회고는 저장할 수 없고 지우면 그 행만 사라진다', async () => {
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','week','2026-12-21','{}',0,'[]',NULL)",
   );
-  const before = await row();
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-14','[\"지난주\"]',1,'[]',NULL)",
+  );
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('other','week','2026-12-21','{}',0,'[]',NULL)",
+  );
+  const before = await rows();
   const writes = vi.spyOn(db, 'runAsync');
   await render();
   await click('주간 회고 열기');
-  expect(container.textContent).toContain(broken);
+  expect(container.textContent).toContain(damagedReview);
   expect(container.textContent).not.toContain('회고 저장');
-  expect(container.textContent).not.toContain('입력');
-  await expectUntouched(before, writes);
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await revisit();
+  expect(writes).not.toHaveBeenCalled();
+  expect(await rows()).toEqual(before);
+  await click('회고 지우기');
+  await click('지우기');
+  expect(await rows()).toEqual(
+    before.filter((r) => !(r.owner === 'me' && r.period === '2026-12-21')),
+  );
+  expect(container.textContent).toContain('회고 저장');
 });
 
-test('지난 회고 중 하나가 손상되면 목록 대신 다시 불러오기를 보여준다', async () => {
+test('일시적인 조회 실패에는 지우기를 보여주지 않고 다시 시도로 연다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21','[\"기록\"]',1,'[]',NULL)",
+  );
+  await render();
+  vi.spyOn(db, 'getFirstAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('주간 회고 열기');
+  expect(container.textContent).toContain('회고를 불러오지 못했어요.');
+  expect(container.textContent).not.toContain('회고 지우기');
+  await click('다시 시도');
+  expect(container.textContent).toContain('입력기록');
+});
+
+test('손상된 회고 지우기에 실패하면 행을 유지하고 다시 지울 수 있다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-21','{}',1,'[]',NULL)",
+  );
+  await render();
+  await click('주간 회고 열기');
+  await click('회고 지우기');
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('지우기');
+  expect(await row()).not.toBeNull();
+  await click('지우기');
+  expect(await row()).toBeNull();
+});
+
+test('지난 회고 목록은 손상된 항목만 따로 표시하고 상세에서 지우면 목록에서 빠진다', async () => {
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','week','2026-12-14','[\"정상 기록\"]',1,'[]',NULL)",
   );
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','week','2026-12-07','[1]',1,'[]',NULL)",
   );
+  const damagedItem = '저장된 내용이 손상돼 읽을 수 없어요.';
   await render();
-  expect(container.textContent).not.toContain('정상 기록');
-  expect(container.textContent).not.toContain('아직 완료한 회고가 없어요.');
-  await db.runAsync(
-    "UPDATE reviews SET answers = '[\"복구\"]' WHERE period = '2026-12-07'",
-  );
-  await click('지난 회고 다시 불러오기');
   expect(container.textContent).toContain('정상 기록');
-  expect(container.textContent).toContain('복구');
+  expect(container.textContent).toContain(damagedItem);
+  const item = [...container.querySelectorAll('button')].find((b) =>
+    b.textContent.includes(damagedItem),
+  );
+  await act(async () => item.click());
+  expect(container.textContent).toContain(damagedReview);
+  await click('회고 지우기');
+  await click('지우기');
+  expect(container.textContent).not.toContain(damagedReview);
+  expect(container.textContent).not.toContain(damagedItem);
+  expect(container.textContent).toContain('정상 기록');
 });
 
-test('주간 요약이 손상되면 월간 회고를 오류로 표시하고 저장하지 않는다', async () => {
+test('지난 회고를 다시 불러오다 실패하면 이전 목록을 남기지 않는다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-14','[\"정상 기록\"]',1,'[]',NULL)",
+  );
+  await render();
+  expect(container.textContent).toContain('정상 기록');
+  vi.spyOn(db, 'getAllAsync').mockRejectedValueOnce(new Error('disk'));
+  await revisit();
+  expect(container.textContent).not.toContain('정상 기록');
+  await click('지난 회고 다시 불러오기');
+  expect(container.textContent).toContain('정상 기록');
+});
+
+test('주간 요약이 손상돼도 월간 회고는 열리고 손상된 주를 빼고 안내한다', async () => {
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','week','2026-12-21','{}',1,'[]',NULL)",
   );
-  const before = await row();
-  const writes = vi.spyOn(db, 'runAsync');
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','week','2026-12-14','[\"정상 요약\"]',1,'[]',NULL)",
+  );
   await render();
   await click('월간 회고 열기');
-  expect(container.textContent).toContain(broken);
-  expect(container.textContent).not.toContain('임시 저장');
-  await expectUntouched(before, writes);
+  const detail = container.textContent.split('회고 목록으로 돌아가기')[1];
+  expect(detail).toContain('정상 요약');
+  expect(detail).toContain('읽을 수 없는 주간 회고 1개는 빼고 보여줘요.');
+  await click('입력');
+  await click('임시 저장');
+  expect(await rows()).toEqual([
+    {
+      owner: 'me',
+      cycle: 'month',
+      period: '2026-12-01',
+      answers: '["새 답변"]',
+    },
+    {
+      owner: 'me',
+      cycle: 'week',
+      period: '2026-12-14',
+      answers: '["정상 요약"]',
+    },
+    { owner: 'me', cycle: 'week', period: '2026-12-21', answers: '{}' },
+  ]);
 });
 
-test('편집본을 지키는 중 주간 요약이 손상되면 참고 자료만 숨기고 월간 입력은 저장한다', async () => {
+test('편집본을 지키는 중 주간 요약이 손상되면 그 주만 빼고 월간 입력은 저장한다', async () => {
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','week','2026-12-21',?,1,'[]',NULL)",
     '["이전 요약"]',
@@ -811,19 +925,18 @@ test('편집본을 지키는 중 주간 요약이 손상되면 참고 자료만 
   await db.runAsync("UPDATE reviews SET answers = '[1]'");
   await revisit();
   expect(container.textContent).toContain('입력새 답변');
-  expect(container.textContent).toContain('관련 기록을 불러오지 못했어요.');
   expect(detail()).not.toContain('이전 요약');
+  expect(detail()).toContain('읽을 수 없는 주간 회고 1개는 빼고 보여줘요.');
   await click('임시 저장');
-  const rows = await db.getAllAsync(
-    'SELECT cycle, answers FROM reviews ORDER BY cycle',
-  );
-  expect(rows).toEqual([
+  expect(
+    await db.getAllAsync('SELECT cycle, answers FROM reviews ORDER BY cycle'),
+  ).toEqual([
     { cycle: 'month', answers: '["새 답변"]' },
     { cycle: 'week', answers: '[1]' },
   ]);
 });
 
-test('완료된 연간 회고의 평가가 손상되면 답변도 열지 않고 삭제할 수 없다', async () => {
+test('완료된 연간 회고의 평가가 손상되면 수정 대신 지우기만 허용한다', async () => {
   await db.runAsync(
     "INSERT INTO reviews VALUES ('me','year','2026-01-01','[\"완료 답변\"]',1,'{}',NULL)",
   );
@@ -831,8 +944,33 @@ test('완료된 연간 회고의 평가가 손상되면 답변도 열지 않고 
   const writes = vi.spyOn(db, 'runAsync');
   await render();
   await click('2026년 연간 회고 열기');
-  expect(container.textContent).toContain(broken);
+  expect(container.textContent).toContain(damagedReview);
   expect(container.textContent).not.toContain('삭제 요청');
   expect(container.textContent).not.toContain('수정');
   await expectUntouched(before, writes);
+  await click('회고 지우기');
+  await click('지우기');
+  expect(await row()).toBeNull();
+});
+
+test('평가는 정상이고 목표만 손상된 완료 연간 회고도 지운 뒤 목표 손상을 안내한다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','year','2026-01-01','[\"완료 답변\"]',1,?,NULL)",
+    JSON.stringify([sampleAssessment({ note: '평가' })]),
+  );
+  await db.runAsync(
+    'INSERT INTO yearly_goals VALUES (?,?,?)',
+    'me',
+    2026,
+    '{"goals":{}}',
+  );
+  await render();
+  await click('2026년 연간 회고 열기');
+  expect(container.textContent).toContain('입력완료 답변');
+  const writes = vi.spyOn(db, 'runAsync');
+  await click('삭제 요청');
+  await click('삭제');
+  expect(await row()).toBeNull();
+  expect(writes).toHaveBeenCalledTimes(1);
+  expect(container.textContent).toContain(damagedGoals);
 });
