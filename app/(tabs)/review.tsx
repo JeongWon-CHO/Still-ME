@@ -188,8 +188,8 @@ function ReviewDetail({
     setDeleteStatus,
     annualPage,
     leaveOrMove,
-    autoSaveAnnualDraft,
-    draftSaveFailed,
+    retryAnnualSave,
+    annualSaveError,
     showCompletionToast,
     setShowCompletionToast,
   } = useReview({ cycle, archivedPeriod, today, onClose, scrollToTop });
@@ -751,18 +751,18 @@ function ReviewDetail({
           {detail}
           <SafeAreaView edges={['bottom', 'left', 'right']}>
             <View style={[styles.content, reviewStyles.annualFooter]}>
-              {draftSaveFailed && (
+              {annualSaveError && (
                 <View style={styles.row}>
                   <Text
                     style={[styles.muted, reviewStyles.period]}
                     accessibilityLiveRegion="polite"
                   >
-                    회고를 저장하지 못했어요.
+                    {annualSaveError}
                   </Text>
                   <Button
                     label="다시 시도"
                     disabled={busy}
-                    onPress={autoSaveAnnualDraft}
+                    onPress={retryAnnualSave}
                   />
                 </View>
               )}

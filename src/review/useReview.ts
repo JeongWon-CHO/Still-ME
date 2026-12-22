@@ -1,7 +1,8 @@
+import { useAnnualDraft } from './useAnnualDraft';
 import { useJournalEntry } from '../journal/useJournalEntry';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, AppState, Keyboard } from 'react-native';
+import { Alert, Keyboard } from 'react-native';
 import { useAccountId } from '../auth/AccountScope';
 import { type Cycle, offsetDay, reviewEnd, reviewPeriod } from '../dates';
 import {
@@ -29,7 +30,6 @@ type Content = { answers: string[]; assessments: GoalAssessment[] };
 type Editor =
   | { mode: 'writing' | 'reading'; content: Content }
   | { mode: 'editing'; content: Content; original: Content };
-type AnnualDraft = Content & { page: AnnualPageId };
 
 export function useReview({
   cycle,
@@ -80,12 +80,7 @@ export function useReview({
   const [showCompletionToast, setShowCompletionToast] = useState(false);
   const pendingWrite = useRef<Promise<void> | null>(null);
   const [annualPage, setAnnualPage] = useState<AnnualPageId>(firstAnnualPage);
-  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
-  const savedAnnualDraft = useRef<AnnualDraft | null>(null);
-  const annualDraftWrite = useRef<Promise<void> | null>(null);
-  const annualDraftTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
+  const [completionFailed, setCompletionFailed] = useState(false);
   const [deleteStatus, setDeleteStatus] = useState<'confirm' | 'error'>();
   const inAnnualFunnel = cycle === 'year' && !done && status === 'ready';
   const { start, end } = archivedPeriod
@@ -94,6 +89,22 @@ export function useReview({
         cycle === 'week' ? offsetDay(today, -7 * week) : today,
         cycle,
       );
+  const {
+    reset: resetDraft,
+    drain,
+    persist: persistAnnualDraft,
+    retry: retryDraft,
+    failed: draftFailed,
+  } = useAnnualDraft({
+    owner,
+    period: start,
+    enabled: inAnnualFunnel,
+    online,
+    pendingWrite,
+    page: annualPage,
+    answers,
+    assessments,
+  });
 
   const key = JSON.stringify([owner, cycle, start]);
   const annualLoadKey = useRef<string | null>(null);
@@ -142,13 +153,13 @@ export function useReview({
             review?.draftStep,
             goalAssessments.map(({ id }) => id),
           );
-          savedAnnualDraft.current = {
+          resetDraft({
             page,
             answers: loadedAnswers,
             assessments: goalAssessments,
-          };
+          });
           setAnnualPage(page);
-          setDraftSaveFailed(false);
+          setCompletionFailed(false);
           annualLoadKey.current = key;
         }
         setStatus(archivedPeriod && !review?.done ? 'error' : 'ready');
@@ -161,7 +172,16 @@ export function useReview({
       return () => {
         active = false;
       };
-    }, [archivedPeriod, cycle, start, end, loadEntriesInRange, owner, key]),
+    }, [
+      archivedPeriod,
+      cycle,
+      start,
+      end,
+      loadEntriesInRange,
+      owner,
+      key,
+      resetDraft,
+    ]),
   );
 
   const write = useCallback(async (operation: () => Promise<void>) => {
@@ -176,53 +196,6 @@ export function useReview({
     }
   }, []);
 
-  const persistAnnualDraft = useCallback(
-    (page: AnnualPageId) => {
-      const previousWrite = annualDraftWrite.current;
-      const operation = async () => {
-        await previousWrite?.catch(() => undefined);
-        const saved = savedAnnualDraft.current;
-        if (
-          saved?.page === page &&
-          saved.answers === answers &&
-          saved.assessments === assessments
-        )
-          return;
-        await requireRecordConnection(owner);
-        await saveAnnualReview(owner, start, answers, assessments, page);
-        savedAnnualDraft.current = { page, answers, assessments };
-      };
-      const pending = operation().finally(() => {
-        if (annualDraftWrite.current === pending)
-          annualDraftWrite.current = null;
-      });
-      annualDraftWrite.current = pending;
-      return pending;
-    },
-    [answers, assessments, owner, start],
-  );
-
-  const autoSaveAnnualDraft = useCallback(() => {
-    if (!online || pendingWrite.current) return;
-    void persistAnnualDraft(annualPage).then(
-      () => setDraftSaveFailed(false),
-      () => setDraftSaveFailed(true),
-    );
-  }, [annualPage, online, persistAnnualDraft]);
-
-  useLayoutEffect(() => {
-    if (!inAnnualFunnel) return;
-    const timer = setTimeout(autoSaveAnnualDraft, 400);
-    annualDraftTimer.current = timer;
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'background') autoSaveAnnualDraft();
-    });
-    return () => {
-      clearTimeout(timer);
-      subscription.remove();
-    };
-  }, [autoSaveAnnualDraft, inAnnualFunnel]);
-
   const leaveOrMove = useCallback(
     (nextPage?: AnnualPageId) => {
       if (pendingWrite.current) return;
@@ -231,13 +204,13 @@ export function useReview({
         return;
       }
       Keyboard.dismiss();
-      clearTimeout(annualDraftTimer.current);
+      setCompletionFailed(false);
       void write(async () => {
         try {
           await persistAnnualDraft(nextPage ?? annualPage);
 
           if (!mounted.current) return;
-          setDraftSaveFailed(false);
+
           if (nextPage) {
             setAnnualPage(nextPage);
             scrollToTop();
@@ -246,7 +219,7 @@ export function useReview({
           }
         } catch {
           if (!mounted.current) return;
-          setDraftSaveFailed(true);
+
           Alert.alert('회고를 저장하지 못했어요. 다시 시도해 주세요.');
         }
       });
@@ -263,7 +236,6 @@ export function useReview({
 
   function save(complete: boolean) {
     if (pendingWrite.current || !online) return;
-    if (inAnnualFunnel) clearTimeout(annualDraftTimer.current);
 
     const draft = answers;
     const goalDraft = assessments.map((goal) => ({
@@ -273,6 +245,7 @@ export function useReview({
     if (complete && !draft.some((answer) => answer?.trim())) {
       if (inAnnualFunnel) {
         Keyboard.dismiss();
+        setCompletionFailed(false);
         setAnnualPage(firstAnnualPage);
         scrollToTop();
       }
@@ -282,18 +255,20 @@ export function useReview({
     editingKey.current = key;
     void write(async () => {
       try {
+        if (cycle === 'year') {
+          await drain();
+          if (!mounted.current) return;
+        }
         await requireRecordConnection(owner);
         if (!mounted.current) return;
         if (cycle === 'year') {
-          await annualDraftWrite.current?.catch(() => undefined);
-          if (!mounted.current) return;
           await saveAnnualReview(owner, start, draft, goalDraft, null);
         } else {
           await saveReview(owner, cycle, start, draft, complete);
         }
 
         if (!mounted.current) return;
-        if (cycle === 'year') setDraftSaveFailed(false);
+        if (cycle === 'year') setCompletionFailed(false);
         editingKey.current = null;
         setEditor({
           mode: complete ? 'reading' : 'writing',
@@ -312,7 +287,7 @@ export function useReview({
         }
       } catch {
         if (!mounted.current) return;
-        if (inAnnualFunnel) setDraftSaveFailed(true);
+        if (inAnnualFunnel) setCompletionFailed(true);
         Alert.alert('회고를 저장하지 못했어요. 다시 시도해 주세요.');
       }
     });
@@ -322,6 +297,10 @@ export function useReview({
     if (!deleteStatus || !online) return;
     void write(async () => {
       try {
+        if (cycle === 'year') {
+          await drain();
+          if (!mounted.current) return;
+        }
         await requireRecordConnection(owner);
         if (!mounted.current) return;
         const nextAssessments =
@@ -340,13 +319,13 @@ export function useReview({
           content: { answers: emptyAnswers, assessments: nextAssessments },
         });
         if (cycle === 'year') {
-          savedAnnualDraft.current = {
+          resetDraft({
             page: firstAnnualPage,
             answers: emptyAnswers,
             assessments: nextAssessments,
-          };
+          });
           setAnnualPage(firstAnnualPage);
-          setDraftSaveFailed(false);
+          setCompletionFailed(false);
         }
         setDeleteStatus(undefined);
         if (archivedPeriod) onClose();
@@ -432,8 +411,12 @@ export function useReview({
     setDeleteStatus,
     annualPage,
     leaveOrMove,
-    autoSaveAnnualDraft,
-    draftSaveFailed,
+    retryAnnualSave: completionFailed ? () => save(true) : retryDraft,
+    annualSaveError: completionFailed
+      ? '회고를 완료하지 못했어요.'
+      : draftFailed
+        ? '회고를 저장하지 못했어요.'
+        : null,
     showCompletionToast,
     setShowCompletionToast,
   };
