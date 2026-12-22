@@ -9,11 +9,11 @@ import { AppState } from 'react-native';
 import { requireRecordConnection } from '../goals/RecordConnection';
 import type { GoalAssessment } from '../goals/rules';
 import type { AnnualPageId } from './annualSteps';
-import { saveAnnualReview } from './storage';
+import { saveAnnualReview, type ReviewAnswers } from './storage';
 
 type Draft = {
   page: AnnualPageId;
-  answers: string[];
+  answers: ReviewAnswers;
   assessments: GoalAssessment[];
 };
 

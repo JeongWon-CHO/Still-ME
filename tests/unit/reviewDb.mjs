@@ -16,3 +16,20 @@ export function reviewDb() {
     close: () => db.close(),
   };
 }
+
+// 저장소 검증을 통과하는 완전한 목표와 평가 모양
+export const sampleGoal = (overrides = {}) => ({
+  id: 'g',
+  title: '읽기',
+  originalTitle: '읽기',
+  dropped: false,
+  criterion: { kind: 'once' },
+  ...overrides,
+});
+export const sampleAssessment = (overrides = {}) => ({
+  ...sampleGoal(),
+  percent: null,
+  note: '',
+  needsReassessment: false,
+  ...overrides,
+});

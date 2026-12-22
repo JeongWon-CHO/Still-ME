@@ -1,4 +1,5 @@
 import { getDatabase } from '../store';
+import { parseGoalYear } from './goalJson';
 import type { Goal } from './rules';
 
 export type GoalYear = {
@@ -13,9 +14,7 @@ export async function loadGoalYear(owner: string, year: number) {
     owner,
     year,
   );
-  return row
-    ? (JSON.parse(row.data) as GoalYear)
-    : { goals: [], checkIn: null };
+  return row ? parseGoalYear(row.data) : { goals: [], checkIn: null };
 }
 
 export async function loadPastGoalYears(owner: string, year: number) {
@@ -26,7 +25,7 @@ export async function loadPastGoalYears(owner: string, year: number) {
     year,
   );
   return rows
-    .map((row) => ({ year: row.year, ...(JSON.parse(row.data) as GoalYear) }))
+    .map((row) => ({ year: row.year, ...parseGoalYear(row.data) }))
     .filter(({ goals, checkIn }) => goals.length || checkIn);
 }
 

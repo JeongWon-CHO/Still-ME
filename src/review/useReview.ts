@@ -23,10 +23,11 @@ import {
   loadWeeklySummaries,
   saveAnnualReview,
   saveReview,
+  type ReviewAnswers,
 } from './storage';
 import type { Entry } from '../store';
 
-type Content = { answers: string[]; assessments: GoalAssessment[] };
+type Content = { answers: ReviewAnswers; assessments: GoalAssessment[] };
 type Editor =
   | { mode: 'writing' | 'reading'; content: Content }
   | { mode: 'editing'; content: Content; original: Content };
@@ -71,7 +72,7 @@ export function useReview({
   >('ready');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [weekly, setWeekly] = useState<
-    { period: string; answer: string | undefined }[]
+    { period: string; answer: string | null | undefined }[]
   >([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
     'loading',
