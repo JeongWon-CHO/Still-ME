@@ -13,7 +13,9 @@ import {
 } from 'react';
 import { AppState, Platform } from 'react-native';
 import {
+  confirmAppleForDeletion,
   finishDeletedAccountCleanup,
+  isCanceled,
   requestAccountDeletion,
 } from './deleteAccount';
 import { nativeGoogleSignIn } from './nativeGoogleSignIn';
@@ -40,20 +42,16 @@ type Auth = {
   completeGoogle: (code: string, flowId?: string) => Promise<boolean>;
   reportGoogleFailure: (errorCode: unknown, description: unknown) => void;
   signOut: () => Promise<void>;
-  /** Resolves false when the user cancels the Apple confirmation. */
-  deleteAccount: () => Promise<boolean>;
+  deleteAccount: () => Promise<AccountDeletion>;
 };
 
-const AuthContext = createContext<Auth | null>(null);
+/**
+ * canceled: the user dismissed the Apple confirmation; nothing was deleted.
+ * deleted-apple-linked: deleted, but the Apple link could not be revoked here.
+ */
+export type AccountDeletion = 'canceled' | 'deleted' | 'deleted-apple-linked';
 
-function isCanceled(error: unknown) {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'ERR_REQUEST_CANCELED'
-  );
-}
+const AuthContext = createContext<Auth | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(
@@ -68,6 +66,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signingIn = useRef(false);
   const signingOut = useRef(false);
   const hadSession = useRef(false);
+  // Deletion revokes the Apple link itself; if the server then fails, keep the
+  // session so the account screen can report the failure and retry.
+  const revokingApple = useRef(false);
   const googleExchange = useRef<{ code: string; result: Promise<boolean> }>(
     null,
   );
@@ -147,7 +148,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (Platform.OS !== 'ios' || !appleSubject || !supabase) return;
     const auth = supabase.auth;
+    revokingApple.current = false;
     const subscription = AppleAuthentication.addRevokeListener(() => {
+      if (revokingApple.current) return;
       void AppleAuthentication.getCredentialStateAsync(appleSubject)
         .then((state) => {
           if (
@@ -331,30 +334,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function deleteAccount() {
+  async function deleteAccount(): Promise<AccountDeletion> {
     if (!session || !supabase || signingOut.current) {
       throw new Error('An active account is required');
     }
     signingOut.current = true;
     try {
-      let appleAuthorizationCode: string | undefined;
-      if (appleSubject) {
-        try {
-          const credential = await AppleAuthentication.signInAsync({
-            requestedScopes: [],
-          });
-          if (credential.user !== appleSubject) {
-            throw new Error('A different Apple ID was used');
-          }
-          appleAuthorizationCode = credential.authorizationCode ?? undefined;
-        } catch (error) {
-          if (isCanceled(error)) return false;
-          throw error;
-        }
-        if (!appleAuthorizationCode) {
-          throw new Error('Missing Apple authorization code');
-        }
-      }
+      const apple = await confirmAppleForDeletion(appleSubject);
+      if (!apple) return 'canceled';
+      const { appleAuthorizationCode } = apple;
+      if (appleAuthorizationCode) revokingApple.current = true;
       await requestAccountDeletion(session, appleAuthorizationCode);
       await authStorage.removeItem(recentKey).catch(() => {});
       setRecent(null);
@@ -362,7 +351,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await nativeGoogleSignIn?.signOut().catch(() => {});
       setSession(null);
       await finishDeletedAccountCleanup().catch(() => {});
-      return true;
+      return appleSubject && !appleAuthorizationCode
+        ? 'deleted-apple-linked'
+        : 'deleted';
     } finally {
       signingOut.current = false;
     }
