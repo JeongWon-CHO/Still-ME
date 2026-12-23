@@ -1,8 +1,10 @@
 const { execFileSync } = require('node:child_process');
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || args[0] !== '--remote')) {
-  throw new Error('Usage: npm run check:db [-- --remote]');
+// Pass --remote=<project-ref> when the checkout is not linked; the CLI cannot
+// prompt for a project here.
+if (args.length && (args.length !== 1 || !/^--remote(=\w+)?$/.test(args[0]))) {
+  throw new Error('Usage: npm run check:db [-- --remote[=<project-ref>]]');
 }
 const output = execFileSync(
   'npx',

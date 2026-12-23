@@ -5,20 +5,41 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
 import { useAuth } from '../src/auth/AuthProvider';
+import { AppleAccountMismatchError } from '../src/auth/deleteAccount';
 import { color, Page, styles, Text } from '../src/ui';
 
 type AccountAction = 'logout' | 'delete';
+type Failure = AccountAction | 'apple-mismatch';
+
+// Shown when the app could not revoke the Apple link itself.
+function showAppleUnlinkGuide() {
+  Alert.alert(
+    '겹날 계정을 삭제했어요',
+    'Apple 계정에서 겹날의 로그인 연결을 해제할 수 있어요. Apple 계정의 로그인 및 보안에서 Apple로 로그인을 열어 겹날을 선택해 주세요.',
+    [
+      { text: '닫기', style: 'cancel' },
+      {
+        text: 'Apple 계정 열기',
+        onPress: () =>
+          void Linking.openURL('https://account.apple.com/').catch(() =>
+            Alert.alert('Apple 계정 페이지를 열지 못했어요.'),
+          ),
+      },
+    ],
+  );
+}
 
 export default function Account() {
   const { session, signOut, deleteAccount } = useAuth();
   const working = useRef(false);
   const [pending, setPending] = useState<AccountAction | null>(null);
-  const [failed, setFailed] = useState<AccountAction | null>(null);
+  const [failed, setFailed] = useState<Failure | null>(null);
   const deleting = pending === 'delete';
 
   async function run(action: AccountAction) {
@@ -31,30 +52,13 @@ export default function Account() {
         await signOut();
         return;
       }
-      const usesApple = session?.user.identities?.some(
-        (identity) => identity.provider === 'apple',
+      const result = await deleteAccount();
+      if (result === 'deleted') Alert.alert('겹날 계정을 삭제했어요');
+      if (result === 'deleted-apple-linked') showAppleUnlinkGuide();
+    } catch (error) {
+      setFailed(
+        error instanceof AppleAccountMismatchError ? 'apple-mismatch' : action,
       );
-      await deleteAccount();
-      if (usesApple) {
-        Alert.alert(
-          '겹날 계정을 삭제했어요',
-          'Apple 계정에서 겹날의 로그인 연결을 해제할 수 있어요. Apple 계정의 로그인 및 보안에서 Apple로 로그인을 열어 겹날을 선택해 주세요.',
-          [
-            { text: '닫기', style: 'cancel' },
-            {
-              text: 'Apple 계정 열기',
-              onPress: () =>
-                void Linking.openURL('https://account.apple.com/').catch(() =>
-                  Alert.alert('Apple 계정 페이지를 열지 못했어요.'),
-                ),
-            },
-          ],
-        );
-      } else {
-        Alert.alert('겹날 계정을 삭제했어요');
-      }
-    } catch {
-      setFailed(action);
     } finally {
       working.current = false;
       setPending(null);
@@ -73,9 +77,17 @@ export default function Account() {
   }
 
   function confirmDeletion() {
+    const confirmsApple =
+      Platform.OS === 'ios' &&
+      session?.user.identities?.some(
+        (identity) => identity.provider === 'apple',
+      );
     Alert.alert(
       '계정을 삭제할까요?',
-      '계정과 함께 서버에 저장한 일기와 사진이 삭제돼요. 이 기기에 저장된 회고와 목표, 이전 버전에서 남긴 일기 초안도 함께 삭제돼요.\n\n삭제한 데이터는 복구할 수 없어요.',
+      '계정과 함께 서버에 저장한 일기와 사진이 삭제돼요. 이 기기에 저장된 회고와 목표, 이전 버전에서 남긴 일기 초안도 함께 삭제돼요.\n\n삭제한 데이터는 복구할 수 없어요.' +
+        (confirmsApple
+          ? '\n\nApple 계정을 한 번 더 확인한 뒤 겹날의 Apple 로그인 연결도 함께 해제해요.'
+          : ''),
       [
         { text: '취소', style: 'cancel' },
         {
@@ -173,6 +185,12 @@ export default function Account() {
             />
           )}
         </Pressable>
+      )}
+      {failed === 'apple-mismatch' && (
+        <Text accessibilityRole="alert" style={styles.muted}>
+          겹날에 로그인한 Apple ID와 다른 Apple ID로 확인했어요. 같은 Apple ID로
+          다시 시도해 주세요.
+        </Text>
       )}
       {failed === 'delete' && (
         <Text accessibilityRole="alert" style={styles.muted}>

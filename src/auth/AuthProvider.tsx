@@ -13,7 +13,9 @@ import {
 } from 'react';
 import { AppState, Platform } from 'react-native';
 import {
+  confirmAppleForDeletion,
   finishDeletedAccountCleanup,
+  isCanceled,
   requestAccountDeletion,
 } from './deleteAccount';
 import { nativeGoogleSignIn } from './nativeGoogleSignIn';
@@ -40,8 +42,14 @@ type Auth = {
   completeGoogle: (code: string, flowId?: string) => Promise<boolean>;
   reportGoogleFailure: (errorCode: unknown, description: unknown) => void;
   signOut: () => Promise<void>;
-  deleteAccount: () => Promise<void>;
+  deleteAccount: () => Promise<AccountDeletion>;
 };
+
+/**
+ * canceled: the user dismissed the Apple confirmation; nothing was deleted.
+ * deleted-apple-linked: deleted, but the Apple link could not be revoked here.
+ */
+export type AccountDeletion = 'canceled' | 'deleted' | 'deleted-apple-linked';
 
 const AuthContext = createContext<Auth | null>(null);
 
@@ -58,6 +66,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signingIn = useRef(false);
   const signingOut = useRef(false);
   const hadSession = useRef(false);
+  // Deletion revokes the Apple link itself; if the server then fails, keep the
+  // session so the account screen can report the failure and retry.
+  const revokingApple = useRef(false);
   const googleExchange = useRef<{ code: string; result: Promise<boolean> }>(
     null,
   );
@@ -137,7 +148,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (Platform.OS !== 'ios' || !appleSubject || !supabase) return;
     const auth = supabase.auth;
+    revokingApple.current = false;
     const subscription = AppleAuthentication.addRevokeListener(() => {
+      if (revokingApple.current) return;
       void AppleAuthentication.getCredentialStateAsync(appleSubject)
         .then((state) => {
           if (
@@ -300,14 +313,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error || !data.session) throw error ?? new Error('Missing session');
       await rememberSignIn('apple');
     } catch (error) {
-      if (
-        typeof error === 'object' &&
-        error &&
-        'code' in error &&
-        error.code === 'ERR_REQUEST_CANCELED'
-      ) {
-        return;
-      }
+      if (isCanceled(error)) return;
       setMessage('로그인하지 못했어요. 연결을 확인하고 다시 시도해 주세요.');
     } finally {
       signingIn.current = false;
@@ -328,19 +334,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function deleteAccount() {
+  async function deleteAccount(): Promise<AccountDeletion> {
     if (!session || !supabase || signingOut.current) {
       throw new Error('An active account is required');
     }
     signingOut.current = true;
     try {
-      await requestAccountDeletion(session);
+      const apple = await confirmAppleForDeletion(appleSubject);
+      if (!apple) return 'canceled';
+      const { appleAuthorizationCode } = apple;
+      if (appleAuthorizationCode) revokingApple.current = true;
+      await requestAccountDeletion(session, appleAuthorizationCode);
       await authStorage.removeItem(recentKey).catch(() => {});
       setRecent(null);
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
       await nativeGoogleSignIn?.signOut().catch(() => {});
       setSession(null);
       await finishDeletedAccountCleanup().catch(() => {});
+      return appleSubject && !appleAuthorizationCode
+        ? 'deleted-apple-linked'
+        : 'deleted';
     } finally {
       signingOut.current = false;
     }
