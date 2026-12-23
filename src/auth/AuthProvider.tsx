@@ -40,10 +40,20 @@ type Auth = {
   completeGoogle: (code: string, flowId?: string) => Promise<boolean>;
   reportGoogleFailure: (errorCode: unknown, description: unknown) => void;
   signOut: () => Promise<void>;
-  deleteAccount: () => Promise<void>;
+  /** Resolves false when the user cancels the Apple confirmation. */
+  deleteAccount: () => Promise<boolean>;
 };
 
 const AuthContext = createContext<Auth | null>(null);
+
+function isCanceled(error: unknown) {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'ERR_REQUEST_CANCELED'
+  );
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(
@@ -300,14 +310,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error || !data.session) throw error ?? new Error('Missing session');
       await rememberSignIn('apple');
     } catch (error) {
-      if (
-        typeof error === 'object' &&
-        error &&
-        'code' in error &&
-        error.code === 'ERR_REQUEST_CANCELED'
-      ) {
-        return;
-      }
+      if (isCanceled(error)) return;
       setMessage('로그인하지 못했어요. 연결을 확인하고 다시 시도해 주세요.');
     } finally {
       signingIn.current = false;
@@ -334,13 +337,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     signingOut.current = true;
     try {
-      await requestAccountDeletion(session);
+      let appleAuthorizationCode: string | undefined;
+      if (appleSubject) {
+        try {
+          const credential = await AppleAuthentication.signInAsync({
+            requestedScopes: [],
+          });
+          if (credential.user !== appleSubject) {
+            throw new Error('A different Apple ID was used');
+          }
+          appleAuthorizationCode = credential.authorizationCode ?? undefined;
+        } catch (error) {
+          if (isCanceled(error)) return false;
+          throw error;
+        }
+        if (!appleAuthorizationCode) {
+          throw new Error('Missing Apple authorization code');
+        }
+      }
+      await requestAccountDeletion(session, appleAuthorizationCode);
       await authStorage.removeItem(recentKey).catch(() => {});
       setRecent(null);
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
       await nativeGoogleSignIn?.signOut().catch(() => {});
       setSession(null);
       await finishDeletedAccountCleanup().catch(() => {});
+      return true;
     } finally {
       signingOut.current = false;
     }

@@ -4,7 +4,6 @@ import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Linking,
   Pressable,
   StyleSheet,
   View,
@@ -31,28 +30,7 @@ export default function Account() {
         await signOut();
         return;
       }
-      const usesApple = session?.user.identities?.some(
-        (identity) => identity.provider === 'apple',
-      );
-      await deleteAccount();
-      if (usesApple) {
-        Alert.alert(
-          '겹날 계정을 삭제했어요',
-          'Apple 계정에서 겹날의 로그인 연결을 해제할 수 있어요. Apple 계정의 로그인 및 보안에서 Apple로 로그인을 열어 겹날을 선택해 주세요.',
-          [
-            { text: '닫기', style: 'cancel' },
-            {
-              text: 'Apple 계정 열기',
-              onPress: () =>
-                void Linking.openURL('https://account.apple.com/').catch(() =>
-                  Alert.alert('Apple 계정 페이지를 열지 못했어요.'),
-                ),
-            },
-          ],
-        );
-      } else {
-        Alert.alert('겹날 계정을 삭제했어요');
-      }
+      if (await deleteAccount()) Alert.alert('겹날 계정을 삭제했어요');
     } catch {
       setFailed(action);
     } finally {
@@ -73,9 +51,15 @@ export default function Account() {
   }
 
   function confirmDeletion() {
+    const usesApple = session?.user.identities?.some(
+      (identity) => identity.provider === 'apple',
+    );
     Alert.alert(
       '계정을 삭제할까요?',
-      '계정과 함께 서버에 저장한 일기와 사진이 삭제돼요. 이 기기에 저장된 회고와 목표, 이전 버전에서 남긴 일기 초안도 함께 삭제돼요.\n\n삭제한 데이터는 복구할 수 없어요.',
+      '계정과 함께 서버에 저장한 일기와 사진이 삭제돼요. 이 기기에 저장된 회고와 목표, 이전 버전에서 남긴 일기 초안도 함께 삭제돼요.\n\n삭제한 데이터는 복구할 수 없어요.' +
+        (usesApple
+          ? '\n\nApple 계정을 한 번 더 확인한 뒤 겹날의 Apple 로그인 연결도 함께 해제해요.'
+          : ''),
       [
         { text: '취소', style: 'cancel' },
         {

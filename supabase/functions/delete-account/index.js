@@ -1,4 +1,12 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { revokeAppleAuthorization } from './apple.js';
+
+const appleConfig = {
+  clientId: 'com.ahinarium.stillme',
+  teamId: Deno.env.get('APPLE_TEAM_ID'),
+  keyId: Deno.env.get('APPLE_KEY_ID'),
+  privateKey: Deno.env.get('APPLE_PRIVATE_KEY'),
+};
 
 Deno.serve(async (request) => {
   if (request.method !== 'POST') {
@@ -22,6 +30,26 @@ Deno.serve(async (request) => {
   if (authError?.code === 'user_not_found')
     return new Response(null, { status: 204 });
   if (authError || !user) return new Response(null, { status: 401 });
+
+  // Revoke first: once the user is deleted, a retry can no longer reach this.
+  // Clients before 1.1.0 send no code; they keep the manual unlink guidance.
+  const apple = user.identities?.find(
+    (identity) => identity.provider === 'apple',
+  );
+  if (apple && request.body) {
+    const body = await request.json().catch(() => null);
+    const code = body?.appleAuthorizationCode;
+    if (typeof code !== 'string' || !code) {
+      return new Response(null, { status: 400 });
+    }
+    const result = await revokeAppleAuthorization({
+      code,
+      subject: apple.identity_data?.sub ?? apple.id,
+      config: appleConfig,
+    });
+    if (result === 'rejected') return new Response(null, { status: 403 });
+    if (result !== 'revoked') return new Response(null, { status: 503 });
+  }
 
   const account = { account_id: user.id };
   const started = await server.rpc('begin_account_deletion', account);

@@ -29,12 +29,17 @@ export async function finishDeletedAccountCleanup() {
   await authStorage.removeItem(cleanupKey);
 }
 
-export async function requestAccountDeletion(session: Session) {
+export async function requestAccountDeletion(
+  session: Session,
+  appleAuthorizationCode?: string,
+) {
   if (isDevelopmentApp)
     throw new Error('Shared accounts cannot be deleted from dev');
   if (!supabase) throw new Error('Supabase is not configured');
   const { error } = await supabase.functions.invoke('delete-account', {
     headers: { Authorization: `Bearer ${session.access_token}` },
+    // The server revokes Apple tokens with this single-use code.
+    body: { appleAuthorizationCode: appleAuthorizationCode ?? null },
   });
   if (error) throw error;
 
