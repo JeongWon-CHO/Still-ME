@@ -3,15 +3,32 @@ import React, { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { StoredDataError } from '../../src/storedJson';
+import YearlyGoals from '../../app/yearly-goals';
 import Reviews from '../../app/(tabs)/review';
-import { reviewDb, sampleAssessment } from './reviewDb.mjs';
+import { reviewDb, sampleAssessment, sampleGoal } from './reviewDb.mjs';
 
 let online, input, today, account, db, root, container, appState, focused;
+const backHandlers = new Set();
 const scrollTo = vi.fn();
 const range = vi.fn();
 const connection = vi.fn();
 vi.mock('../../src/store', () => ({ getDatabase: async () => db }));
-vi.mock('../../src/auth/AccountScope', () => ({ useAccountId: () => account }));
+vi.mock('../../src/auth/AccountScope', () => ({
+  useAccountId: () => account,
+  AccountScope: ({ children }) => children,
+}));
+vi.mock('../../src/auth/AuthProvider', () => ({
+  useAuth: () => ({ session: { user: { id: account } } }),
+}));
+vi.mock('expo-crypto', () => ({ randomUUID: () => 'new' }));
+vi.mock('react-native-svg', () => ({
+  default: () => null,
+  Circle: () => null,
+}));
+vi.mock('../../src/goals/GoalGlow', () => ({ GoalGlow: () => null }));
+vi.mock('../../src/goals/GoalEditorScreen', () => ({
+  GoalEditorScreen: () => null,
+}));
 vi.mock('../../src/useTodayDate', () => ({ useTodayDate: () => today }));
 vi.mock('../../src/journal/useJournalEntry', () => ({
   useJournalEntry: () => ({ loadEntriesInRange: range }),
@@ -19,6 +36,7 @@ vi.mock('../../src/journal/useJournalEntry', () => ({
 const push = vi.fn();
 vi.mock('expo-router', () => ({
   useRouter: () => ({ push }),
+  useLocalSearchParams: () => push.mock.lastCall[0].params,
   useIsFocused: () => focused,
   useFocusEffect: (callback) =>
     useEffect(() => (focused ? callback() : undefined), [focused, callback]),
@@ -37,7 +55,12 @@ vi.mock('react-native', () => ({
       };
     },
   },
-  BackHandler: { addEventListener: () => ({ remove: () => {} }) },
+  BackHandler: {
+    addEventListener: (event, handler) => {
+      if (event === 'hardwareBackPress') backHandlers.add(handler);
+      return { remove: () => backHandlers.delete(handler) };
+    },
+  },
   StyleSheet: { create: (s) => s },
   View: function View({ children, onLayout }) {
     React.useLayoutEffect(() => {
@@ -46,12 +69,13 @@ vi.mock('react-native', () => ({
     return children;
   },
   Text: 'span',
-  Modal: ({ children, onRequestClose }) => (
-    <>
-      {children}
-      <button onClick={onRequestClose}>모달 종료</button>
-    </>
-  ),
+  Modal: ({ children, onRequestClose, visible = true }) =>
+    visible && (
+      <>
+        {children}
+        <button onClick={onRequestClose}>모달 종료</button>
+      </>
+    ),
   KeyboardAvoidingView: ({ children }) => children,
   Pressable: ({ accessibilityLabel, onPress, disabled, children }) => (
     <button disabled={disabled} onClick={onPress}>
@@ -89,6 +113,8 @@ vi.mock('react-native-gesture-handler', () => ({
   ),
 }));
 vi.mock('lucide-react-native', () => ({
+  Ellipsis: () => null,
+  Plus: () => null,
   ChevronDown: () => null,
   ChevronLeft: () => null,
   ChevronRight: () => null,
@@ -115,8 +141,9 @@ vi.mock('../../src/ui', () => ({
 }));
 vi.mock('../../src/AppHeader', () => ({ AppHeader: () => null }));
 vi.mock('../../src/Dialog', () => ({
-  Dialog: ({ message, children }) => (
+  Dialog: ({ title, message, children }) => (
     <>
+      {title}
       {message}
       {children}
     </>
@@ -161,6 +188,7 @@ beforeEach(() => {
   container = document.createElement('div');
   root = createRoot(container);
   connection.mockReset().mockResolvedValue(undefined);
+  backHandlers.clear();
   scrollTo.mockClear();
   range.mockReset().mockResolvedValue([]);
 });
@@ -726,10 +754,14 @@ test('연결 복구 후 미저장 답변을 한 번 저장한다', async () => {
   await annual();
   online = false;
   await render();
+  expect(container.textContent).not.toContain('모달 종료');
+  expect(container.textContent).not.toContain('입력새 답변');
   await tick(500);
   expect(await row()).toBeNull();
   online = true;
   await render();
+  expect(container.textContent).toContain('모달 종료');
+  expect(container.textContent).toContain('입력새 답변');
   await tick(400);
   expect((await row()).answers).toBe('["새 답변"]');
 });
@@ -1172,4 +1204,150 @@ test('손상 회고도 기간 종료일 순서에 맞춰 정상 회고 사이에
   expect(container.textContent).toMatch(
     /최근 기록.*저장된 내용이 손상돼 읽을 수 없어요.*오래된 기록/,
   );
+});
+
+test.each(['주간', '월간'])(
+  '%s 상세에서만 Android 뒤로가기를 처리하고 목록으로 돌아간다',
+  async (cycle) => {
+    await render();
+    expect(backHandlers.size).toBe(0);
+    await click(cycle + ' 회고 열기');
+    expect(container.textContent).toContain('회고 목록으로 돌아가기');
+    focused = false;
+    await render();
+    expect(backHandlers.size).toBe(0);
+    focused = true;
+    await render();
+    expect(backHandlers.size).toBe(1);
+    const [back] = backHandlers;
+    await act(async () => {
+      expect(back()).toBe(true);
+    });
+    expect(container.textContent).not.toContain('회고 목록으로 돌아가기');
+    expect(container.textContent).toContain(cycle + ' 회고 열기');
+    expect(backHandlers.size).toBe(0);
+  },
+);
+
+test('연간 평가에서 현재 목표만 표시하고 이전 질문으로 돌아갈 때 단계를 저장한다', async () => {
+  const goals = ['a', 'b'].map((id) =>
+    sampleGoal({ id, title: id, originalTitle: id }),
+  );
+  await db.runAsync(
+    'INSERT INTO yearly_goals VALUES (?,?,?)',
+    'me',
+    2026,
+    JSON.stringify({ goals, checkIn: null }),
+  );
+  const assessments = goals.map((goal) =>
+    sampleAssessment({ ...goal, note: '평가' + goal.id }),
+  );
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','year','2026-01-01','[]',0,?,'question:2')",
+    JSON.stringify(assessments),
+  );
+  await render();
+  await click('2026년 연간 회고 열기');
+  await click('다음');
+  expect(container.textContent).toContain('평가a');
+  expect(container.textContent).not.toContain('평가b');
+  await click('다음');
+  expect(container.textContent).toContain('평가b');
+  expect(container.textContent).not.toContain('평가a');
+  await click('이전');
+  expect((await row()).draft_step).toBe('goal:a');
+  expect(container.textContent).toContain('평가a');
+  await click('이전');
+  expect((await row()).draft_step).toBe('question:2');
+  expect(container.textContent).toContain('Q3.');
+});
+
+test('완료 연간 회고는 빈 질문과 빈 섹션을 숨기고 수정 시 다시 표시한다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','year','2026-01-01',?,1,'[]',NULL)",
+    JSON.stringify([null, '답변', '   ']),
+  );
+  await render();
+  await click('2026년 연간 회고 열기');
+  expect(answerNodes().map((node) => node.textContent)).toEqual(['입력답변']);
+  expect(container.textContent).not.toContain('다가올 한 해를 바라보며');
+  await click('수정');
+  expect(answerNodes()).toHaveLength(9);
+  expect(container.textContent).toContain('다가올 한 해를 바라보며');
+});
+
+test('연간 완료 재시도 중에는 이전, 완료, 재시도 버튼을 모두 비활성화한다', async () => {
+  await annual(true);
+  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('회고 완료');
+  const pending = Promise.withResolvers();
+  connection.mockReturnValueOnce(pending.promise);
+  await click('다시 시도');
+  for (const label of ['이전', '회고 완료', '다시 시도']) {
+    const button = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === label,
+    );
+    expect(button?.disabled, label).toBe(true);
+  }
+  await act(async () => pending.resolve());
+  expect((await row()).done).toBe(1);
+});
+
+test('월간 수정 중 참조 데이터가 손상돼도 편집본과 취소 원본을 유지한다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','month','2026-12-01',?,1,'[]',NULL)",
+    '["원본"]',
+  );
+  await render();
+  await click('월간 회고 열기');
+  await click('수정');
+  await click('입력원본');
+  range.mockRejectedValueOnce(new StoredDataError('entries.photos', '$'));
+  await revisit();
+  expect(container.textContent).toContain('관련 기록을 불러오지 못했어요.');
+  expect(container.textContent).toContain('입력새 답변');
+  expect(container.textContent).not.toContain('회고 지우기');
+  await click('취소');
+  expect(container.textContent).toContain('입력원본');
+});
+
+test('1월에 두 해의 목표가 손상된 경우 회고에서 목표 화면으로 이동해 연도별로 복구한다', async () => {
+  today = '2027-01-01';
+  push.mockClear();
+  for (const year of [2026, 2027]) {
+    await db.runAsync(
+      'INSERT INTO yearly_goals VALUES (?,?,?)',
+      account,
+      year,
+      'null',
+    );
+  }
+  await render();
+  await click('2026년 연간 회고 열기');
+  await click('목표 화면으로');
+  expect(push).toHaveBeenCalledWith({
+    pathname: '/yearly-goals',
+    params: { year: '2026' },
+  });
+  await act(async () => {
+    root.render(<YearlyGoals />);
+  });
+  expect(container.textContent).toContain('저장된 목표가 손상돼 열 수 없어요.');
+  await click('목표 지우기');
+  expect(container.textContent).toContain('손상된 2027년 목표를 지울까요?');
+  await click('취소');
+  expect(await db.getAllAsync('SELECT year FROM yearly_goals')).toHaveLength(2);
+  await click('목표 지우기');
+  await click('지우기');
+  expect(await db.getAllAsync('SELECT year FROM yearly_goals')).toEqual([
+    { year: 2026 },
+  ]);
+  await click('지난 목표');
+  await click('2026년 목표 지우기');
+  expect(container.textContent).toContain('손상된 2026년 목표를 지울까요?');
+  await click('지우기');
+  expect(await db.getAllAsync('SELECT year FROM yearly_goals')).toEqual([]);
+  await render();
+  await click('2026년 연간 회고 열기');
+  expect(container.textContent).toContain('Q1.');
 });
