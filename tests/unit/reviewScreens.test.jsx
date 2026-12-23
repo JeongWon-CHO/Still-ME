@@ -45,7 +45,12 @@ vi.mock('react-native', () => ({
     return children;
   },
   Text: 'span',
-  Modal: ({ children }) => children,
+  Modal: ({ children, onRequestClose }) => (
+    <>
+      {children}
+      <button onClick={onRequestClose}>모달 종료</button>
+    </>
+  ),
   KeyboardAvoidingView: ({ children }) => children,
   Pressable: ({ accessibilityLabel, onPress, disabled, children }) => (
     <button disabled={disabled} onClick={onPress}>
@@ -73,7 +78,14 @@ vi.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }) => children,
 }));
 vi.mock('react-native-gesture-handler', () => ({
-  GestureHandlerRootView: ({ children }) => children,
+  GestureHandlerRootView: ({ children, onAccessibilityEscape }) => (
+    <>
+      {children}
+      {onAccessibilityEscape && (
+        <button onClick={onAccessibilityEscape}>접근성 종료</button>
+      )}
+    </>
+  ),
 }));
 vi.mock('lucide-react-native', () => ({
   ChevronDown: () => null,
@@ -222,9 +234,47 @@ test('월간 임시 저장 실패 후 입력을 유지하고 재시도 및 완�
   await click('회고 완료');
   expect((await row()).done).toBe(1);
 });
+const answerNodes = () =>
+  [...container.querySelectorAll('button')].filter((button) =>
+    button.textContent.startsWith('입력'),
+  );
+
+test('월간 수정에서 빈 질문을 채워도 원본 기준 순서와 입력 노드를 유지한다', async () => {
+  await db.runAsync(
+    "INSERT INTO reviews VALUES ('me','month','2026-12-01',?,1,'[]',NULL)",
+    '[null,"기존"]',
+  );
+  await render();
+  await click('월간 회고 열기');
+  expect(answerNodes().map((node) => node.textContent)).toEqual(['입력기존']);
+  await click('수정');
+  const [, firstQuestion] = answerNodes();
+  await act(async () => firstQuestion.click());
+  expect(answerNodes()[0].textContent).toBe('입력기존');
+  expect(answerNodes()[1]).toBe(firstQuestion);
+  expect(firstQuestion.textContent).toBe('입력새 답변');
+  await click('수정 저장');
+  expect(JSON.parse((await row()).answers)).toEqual(['새 답변', '기존']);
+});
+
+test.each(['회고 목록으로 돌아가기', '모달 종료', '접근성 종료'])(
+  '연간 %s 시 저장 성공 후에만 닫는다',
+  async (event) => {
+    await annual();
+    vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
+    await click(event);
+    expect(container.textContent).toContain('입력새 답변');
+    await click(event);
+    expect(container.textContent).not.toContain('입력새 답변');
+    expect((await row()).answers).toBe('["새 답변"]');
+  },
+);
+
 test('연간 400ms 자동저장, 페이지 이동, 백그라운드 저장과 포커스 복귀', async () => {
   await render();
   await click('2026년 연간 회고 열기');
+  const [first] = answerNodes();
+  expect(first).toBeDefined();
   await click('입력');
   await act(async () => vi.advanceTimersByTimeAsync(399));
   expect(await row()).toBeNull();
@@ -234,7 +284,9 @@ test('연간 400ms 자동저장, 페이지 이동, 백그라운드 저장과 포
     done: 0,
     answers: '["새 답변"]',
   });
+  expect(answerNodes()[0]).toBe(first);
   await click('다음');
+  expect(answerNodes()[0]).not.toBe(first);
   expect((await row()).draft_step).toBe('question:1');
   await click('입력');
   await act(async () => appState('background'));
@@ -703,15 +755,6 @@ test('자동저장 대기 중 완료하면 최신 내용만 쓰고 삭제 뒤 �
   await click('삭제');
   await tick(500);
   expect(await row()).toBeNull();
-});
-test('종료 전 저장 실패는 입력을 유지하고 종료 재시도 성공 후에만 닫는다', async () => {
-  await annual();
-  vi.spyOn(db, 'runAsync').mockRejectedValueOnce(new Error('disk'));
-  await click('회고 목록으로 돌아가기');
-  expect(container.textContent).toContain('입력새 답변');
-  await click('회고 목록으로 돌아가기');
-  expect(container.textContent).not.toContain('입력새 답변');
-  expect((await row()).answers).toBe('["새 답변"]');
 });
 test('복원한 목표 페이지에서 평가만 수정해도 자동저장한다', async () => {
   const goal = {

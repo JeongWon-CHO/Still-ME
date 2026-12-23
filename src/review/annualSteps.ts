@@ -47,3 +47,32 @@ export function restoreAnnualPage(
     sections.find(({ id }) => id === sectionId)?.pages[0]?.id ?? firstAnnualPage
   );
 }
+
+export function getAnnualNavigation(
+  goalIds: string[],
+  annualPage: AnnualPageId,
+) {
+  const annualSections = getAnnualSections(goalIds);
+  const annualPages = annualSections.flatMap(({ pages }, sectionIndex) =>
+    pages.map((page, indexInSection) => ({
+      ...page,
+      sectionIndex,
+      indexInSection,
+    })),
+  );
+  const pageIndex = Math.max(
+    0,
+    annualPages.findIndex(({ id }) => id === annualPage),
+  );
+  const currentPage = annualPages[pageIndex];
+  const currentSection = annualSections[currentPage.sectionIndex];
+  const previousPage = annualPages[pageIndex - 1];
+  const nextPage = annualPages[pageIndex + 1];
+  return {
+    annualSections,
+    currentPage,
+    currentSection,
+    previousPage,
+    nextPage,
+  };
+}
