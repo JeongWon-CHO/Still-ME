@@ -179,13 +179,14 @@ export function useReview({
         if (!active) return;
         if (preserveEditor) setContextStatus('error');
         else if (!isStoredDataError(error)) setStatus('error');
-        else {
-          setStatus(
-            error.column.startsWith('yearly_goals.')
-              ? 'damaged-goals'
-              : 'damaged-review',
-          );
-        }
+        else if (error.column === 'yearly_goals.data')
+          setStatus('damaged-goals');
+        else if (
+          error.column === 'reviews.answers' ||
+          error.column === 'reviews.goal_assessments'
+        )
+          setStatus('damaged-review');
+        else setStatus('error');
       });
       return () => {
         active = false;

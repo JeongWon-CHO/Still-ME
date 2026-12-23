@@ -82,7 +82,7 @@ export function ReviewRecovery({
           message={
             deleteStatus === 'error'
               ? '회고를 지우지 못했어요. 다시 시도해 주세요.'
-              : '지운 회고는 복구할 수 없어요.'
+              : '작성한 답변도 함께 지워지며 복구할 수 없어요.'
           }
           onClose={() => {
             if (!busy) setDeleteStatus(undefined);
