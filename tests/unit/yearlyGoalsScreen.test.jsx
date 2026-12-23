@@ -6,14 +6,14 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import YearlyGoals from '../../app/yearly-goals';
 import { reviewDb, sampleGoal } from './reviewDb.mjs';
 
-let db, root, container;
+let db, root, container, today, params;
 vi.mock('../../src/store', () => ({ getDatabase: async () => db }));
-vi.mock('../../src/useTodayDate', () => ({ useTodayDate: () => '2026-12-31' }));
+vi.mock('../../src/useTodayDate', () => ({ useTodayDate: () => today }));
 vi.mock('../../src/auth/AuthProvider', () => ({
   useAuth: () => ({ session: { user: { id: 'me' } } }),
 }));
 vi.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => params,
   useRouter: () => ({ canGoBack: () => true, back: vi.fn() }),
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'new' }));
@@ -62,6 +62,8 @@ vi.mock('../../src/goals/RecordConnection', () => ({
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.mocked(Alert.alert).mockReset();
+  today = '2026-12-31';
+  params = {};
   db = reviewDb();
   container = document.createElement('div');
   root = createRoot(container);
@@ -194,4 +196,33 @@ test('지난 목표를 지운 뒤 목록을 다시 읽지 못해도 삭제 실�
   expect(Alert.alert).toHaveBeenCalledWith('지난 목표를 불러오지 못했어요.');
   expect(buttons()).not.toContain('지우기');
   expect(container.textContent).toContain('읽기');
+});
+
+test('1월에 지난해 회고에서 이동하면 올해 목표를 유지하고 지난 목표에서 지난해만 지운다', async () => {
+  today = '2027-01-01';
+  params = { year: '2026' };
+  const current = JSON.stringify({ goals: [sampleGoal()], checkIn: null });
+  await insertGoals(2027, current);
+  await insertGoals(2026, 'null');
+  await render();
+  expect(container.textContent).toContain('읽기');
+  await click('지난 목표');
+  await click('2026년 목표 지우기');
+  await click('지우기');
+  expect(await goalRows()).toEqual([
+    { owner: 'me', year: 2027, data: current },
+  ]);
+});
+
+test('올해 목표를 지운 뒤 재조회 실패 시 다시 읽기만 허용한다', async () => {
+  await insertGoals(2026, 'null');
+  await render();
+  await click('목표 지우기');
+  vi.spyOn(db, 'getFirstAsync').mockRejectedValueOnce(new Error('disk'));
+  await click('지우기');
+  expect(await goalRows()).toEqual([]);
+  expect(container.textContent).toContain('목표를 불러오지 못했어요.');
+  expect(buttons()).toEqual(['뒤로 가기', '다시 시도']);
+  await click('다시 시도');
+  expect(container.textContent).not.toContain('목표를 불러오지 못했어요.');
 });
